@@ -1,0 +1,63 @@
+name: gh skill compatibility
+# `gh skill` is a preview command of the GitHub CLI and can change the metadata it reads without notice.
+# These checks need the network, so they run on a schedule instead of in `npm test`.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      cli:
+        description: "npm spec of a published CLI to test (e.g. igniteui-cli@latest). Empty: the CLI built from this branch."
+        required: false
+
+permissions: {}
+
+jobs:
+  duplicates:
+    name: No duplicate skill sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Search for skills published by more than one repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-gh-skill.mjs duplicates
+
+  compat:
+    name: ig ai-config skills are tracked by gh skill
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install packages
+        if: ${{ inputs.cli == '' }}
+        run: npm ci
+      - name: Build
+        if: ${{ inputs.cli == '' }}
+        run: npm run build
+      - name: Run ig ai-config and check the result with gh skill
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLI_SPEC: ${{ inputs.cli }}
+        run: |
+          if [ -n "$CLI_SPEC" ]; then
+            node scripts/check-gh-skill.mjs compat --cli "$CLI_SPEC"
+          else
+            node scripts/check-gh-skill.mjs compat
+          fi
