@@ -3,7 +3,8 @@
 //   node scripts/check-gh-skill.mjs duplicates
 //     fails when `gh skill search` lists one skill name in more than one IgniteUI repository
 //   node scripts/check-gh-skill.mjs compat [--cli <npm spec>]
-//     runs `ig ai-config` in temporary projects and fails when `gh skill` does not track the written skills.
+//     runs `ig ai-config` in temporary projects and fails when `gh skill` does not track the written skills
+//     or their ref and tree SHAs differ from the repository.
 //     Uses the CLI built in this checkout, or `npx <npm spec>` (e.g. igniteui-cli@latest) with --cli.
 import { execFileSync, execSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -70,6 +71,7 @@ const skillDirs = (dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: 
 
 /** Checks what `gh skill list` and `gh skill update --dry-run` report for the skills in one folder */
 function checkTracked(label, dir, folder, { repo, pinned, scanned }) {
+	const before = failures.length;
 	const expected = skillDirs(join(dir, folder));
 	if (!expected.length) {
 		return fail(`${label}: ig ai-config wrote no skills to ${folder}`);
@@ -97,7 +99,7 @@ function checkTracked(label, dir, folder, { repo, pinned, scanned }) {
 	if (!pinned && !/All skills are up to date|update\(s\) available/.test(update)) {
 		fail(`${label}: unexpected gh skill update output for ${folder}: ${update.trim().split("\n").pop()}`);
 	}
-	pass(`${label}: ${expected.length} skill(s) in ${folder} checked`);
+	if (failures.length === before) pass(`${label}: ${expected.length} skill(s) in ${folder} checked`);
 }
 
 function metadata(file) {
@@ -105,12 +107,54 @@ function metadata(file) {
 	return Object.fromEntries([...frontmatter.matchAll(/^\s+(github-[\w-]+|managed-by):\s*"?([^"\r\n]+)"?\s*$/gm)].map((m) => [m[1], m[2]]));
 }
 
+/**
+ * Compares the ref and tree SHAs written to .claude/skills with the repository.
+ * Package skills must be at the tag of the installed version, bundled skills at the ref of their skills-source.json.
+ */
+function checkTreeShas(label, dir, repo, version) {
+	const before = failures.length;
+	const folder = ".claude/skills";
+	const written = skillDirs(join(dir, folder)).map((skill) => ({ skill, ...metadata(join(dir, folder, skill, "SKILL.md")) }));
+	const ref = version ? `refs/tags/${version}` : written[0]?.["github-ref"];
+	if (!ref) {
+		return fail(`${label}: no github-ref in ${folder}`);
+	}
+	for (const entry of written) {
+		if (entry["github-ref"] !== ref) {
+			fail(`${label}: ${entry.skill} has github-ref '${entry["github-ref"]}', expected ${ref}`);
+		}
+		if (!version && entry["managed-by"] !== "igniteui-cli") {
+			fail(`${label}: ${entry.skill} has no managed-by marker`);
+		}
+	}
+	const name = ref.replace(/^refs\/(tags|heads)\//, "");
+	let remote;
+	try {
+		remote = ghJson(["api", `repos/${repo}/contents/skills?ref=${encodeURIComponent(name)}`]);
+	} catch {
+		return fail(`${label}: ${repo} has no ${ref} with a skills folder, so gh cannot resolve it`);
+	}
+	// a branch moves on, so only a tag has to match
+	const tag = ref.startsWith("refs/tags/");
+	for (const entry of written) {
+		const sha = remote.find((e) => e.name === entry.skill)?.sha;
+		if (!sha) {
+			fail(`${label}: ${entry.skill} is not in ${repo} at ${ref}`);
+		} else if (tag && entry["github-tree-sha"] !== sha) {
+			fail(`${label}: ${entry.skill} has tree SHA ${entry["github-tree-sha"]}, ${ref} has ${sha}`);
+		}
+	}
+	if (failures.length === before) {
+		pass(`${label}: ${ref} exists${tag ? " and the tree SHAs match it" : ""}`);
+	}
+}
+
 function compat() {
 	console.log(`CLI: ${igCommand}`);
 	console.log(gh(["--version"]).split("\n")[0]);
 	const temp = [];
 	try {
-		// bundled skills: tracked, not pinned
+		// bundled skills: tracked, not pinned, at the ref recorded next to them
 		const blazor = project("blazor");
 		temp.push(blazor);
 		aiConfig(blazor, "blazor", ["generic", "claude", "junie", "copilot", "cursor"]);
@@ -120,6 +164,7 @@ function compat() {
 		for (const folder of [".github/skills", ".cursor/skills"]) {
 			checkTracked("blazor (bundled)", blazor, folder, { repo: `${OWNER}/igniteui-blazor`, scanned: false });
 		}
+		checkTreeShas("blazor (bundled)", blazor, `${OWNER}/igniteui-blazor`);
 
 		// package skills: tracked, pinned to the installed version, which must be a tag with the same skill trees
 		const packages = [
@@ -127,6 +172,15 @@ function compat() {
 			{ framework: "react", name: "igniteui-react" },
 			{ framework: "webcomponents", name: "igniteui-webcomponents" }
 		];
+		// the copies used when the package is not installed
+		for (const { framework, name } of packages) {
+			const dir = project(`${framework}-bundled`);
+			temp.push(dir);
+			aiConfig(dir, framework, ["claude"]);
+			checkTracked(`${framework} (bundled)`, dir, ".claude/skills", { repo: `${OWNER}/${name}`, scanned: true });
+			checkTreeShas(`${framework} (bundled)`, dir, `${OWNER}/${name}`);
+		}
+
 		for (const { framework, name } of packages) {
 			const dir = project(framework, (d) => writeFileSync(join(d, "package.json"), JSON.stringify({ name: "gh-skill-check", private: true })));
 			temp.push(dir);
@@ -137,24 +191,7 @@ function compat() {
 			const repo = `${OWNER}/${name}`;
 			checkTracked(label, dir, ".claude/skills", { repo, pinned: version, scanned: true });
 			checkTracked(label, dir, ".cursor/skills", { repo, pinned: version, scanned: false });
-
-			let remote;
-			try {
-				remote = ghJson(["api", `repos/${repo}/contents/skills?ref=${encodeURIComponent(version)}`]);
-			} catch {
-				fail(`${label}: ${repo} has no tag ${version} with a skills folder, so gh cannot resolve the pinned ref`);
-				continue;
-			}
-			for (const skill of skillDirs(join(dir, ".claude/skills"))) {
-				const written = metadata(join(dir, ".claude/skills", skill, "SKILL.md"));
-				const tagged = remote.find((e) => e.name === skill)?.sha;
-				if (written["github-ref"] !== `refs/tags/${version}`) {
-					fail(`${label}: ${skill} has github-ref '${written["github-ref"]}'`);
-				} else if (written["github-tree-sha"] !== tagged) {
-					fail(`${label}: ${skill} has tree SHA ${written["github-tree-sha"]}, the tag has ${tagged}`);
-				}
-			}
-			pass(`${label}: tag ${version} exists and the tree SHAs match it`);
+			checkTreeShas(label, dir, repo, version);
 		}
 	} finally {
 		for (const dir of temp) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
