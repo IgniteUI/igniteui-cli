@@ -1,0 +1,11 @@
+{
+  "repo": "https://github.com/IgniteUI/igniteui-blazor",
+  "ref": "refs/tags/1.0.1",
+  "commit": "57ee31c11b833aed442a187af406ba4744e4a50f",
+  "skills": {
+    "igniteui-blazor-components": "d8500683909176402f3a65f44645b02a642887f0",
+    "igniteui-blazor-generate-from-image-design": "4cd4b76c65fb046b912c4004bd8542a5f0df9610",
+    "igniteui-blazor-grids": "dbcfbdc690640689ad304b9d5903d7adc402845c",
+    "igniteui-blazor-theming": "11b9249bdf648395045ac5e5627d77afefe73550"
+  }
+}
