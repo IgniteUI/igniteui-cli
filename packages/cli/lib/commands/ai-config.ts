@@ -53,7 +53,7 @@ function logResultSummary(result: AISkillsCopyResult, label: string): void {
 		Util.warn(`Failed to write ${result.failed} ${label} file(s) out of ${result.found}.`, "yellow");
 	} else if (written > 0) {
 		Util.log(Util.greenCheck() + ` ${written} ${label} file(s) created or updated.`);
-	} else if (managed > 0 && result.skipped === 0) {
+	} else if (managed > 0 && !result.skippedInSkills) {
 		Util.log(Util.greenCheck() + ` ${label} file(s) are managed by gh skill. Nothing to write.`);
 	} else if (result.found > 0) {
 		Util.log(Util.greenCheck() + ` ${label} file(s) already up-to-date.`);

@@ -873,7 +873,7 @@ describe("Unit - ai-config command", () => {
 				} as unknown as IFileSystem;
 			}
 
-			function useBundledSkills(project: { [p: string]: string }) {
+			function useBundledSkills(project: { [p: string]: string }, extra: { [name: string]: string } = {}) {
 				const root = path.join("/fake/files", "skills");
 				const bundled: { [p: string]: string } = {
 					[path.join(root, "grids", "SKILL.md.template")]: SKILL,
@@ -883,6 +883,9 @@ describe("Unit - ai-config command", () => {
 						skills: { grids: SHA, theming: SHA }
 					})
 				};
+				for (const [name, content] of Object.entries(extra)) {
+					bundled[path.join(root, name)] = content;
+				}
 				App.container.set(FS_TOKEN, projectFs(project));
 				App.container.set(TEMPLATE_MANAGER, jasmine.createSpyObj("TemplateManager", {
 					getFrameworkById: {
@@ -961,6 +964,20 @@ describe("Unit - ai-config command", () => {
 				expect(Util.log).toHaveBeenCalledWith("  .claude/skills/grids");
 				expect(Util.log).toHaveBeenCalledWith("  .claude/skills/theming");
 				expect(logged().some(m => m.includes("created or updated"))).toBeFalse();
+				expect(Util.log).toHaveBeenCalledWith(jasmine.stringContaining("AI skill file(s) are managed by gh skill. Nothing to write."));
+			});
+
+			it("reports all skills as managed by gh skill when only files next to the skill folders are up-to-date", () => {
+				useBundledSkills({
+					".claude/skills/grids/SKILL.md": GH_MANAGED,
+					".claude/skills/theming/SKILL.md": GH_MANAGED,
+					".claude/skills/README.md": "# Skills"
+				}, { "README.md": "# Skills" });
+
+				configureSkills(["claude"], "blazor", false);
+
+				expect(Util.log).toHaveBeenCalledWith("Left 2 skill(s) managed by gh skill as they are:");
+				expect(logged().some(m => m.includes("already up-to-date"))).toBeFalse();
 				expect(Util.log).toHaveBeenCalledWith(jasmine.stringContaining("AI skill file(s) are managed by gh skill. Nothing to write."));
 			});
 

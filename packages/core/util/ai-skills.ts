@@ -85,6 +85,8 @@ export interface AISkillsCopyResult {
 	managedExternally?: string[];
 	/** SKILL.md files of a tracked source that were copied without `gh skill` metadata */
 	untracked?: string[];
+	/** Skipped files that belong to a skill folder, as opposed to files next to the skill folders */
+	skippedInSkills?: number;
 }
 
 export type SkillsSourceType = "package" | "bundled";
@@ -169,7 +171,7 @@ function resolveSkillsRoots(framework: string): SkillsSource[] {
  */
 export function copyAISkillsToProject(agents: AIAgentTarget[], framework: string): AISkillsCopyResult {
 	const result: AISkillsCopyResult = {
-		found: 0, skipped: 0, failed: 0, details: [], sources: [], managedExternally: [], untracked: []
+		found: 0, skipped: 0, failed: 0, details: [], sources: [], managedExternally: [], untracked: [], skippedInSkills: 0
 	};
 	// Destination writes respect the App FS (which may be virtual):
 	const destFs = App.container.get<IFileSystem>(FS_TOKEN);
@@ -267,6 +269,9 @@ export function copyAISkillsToProject(agents: AIAgentTarget[], framework: string
 						const existingContent = destFs.readFile(dest);
 						if (existingContent === newContent) {
 							result.skipped++;
+							if (separator > 0) {
+								result.skippedInSkills!++;
+							}
 							result.details.push({ path: dest, action: "skipped" });
 							continue;
 						}
