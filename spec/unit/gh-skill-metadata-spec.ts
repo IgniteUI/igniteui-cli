@@ -194,10 +194,17 @@ describe("Unit - gh skill metadata", () => {
 			expect(injectGitHubMetadata("---\nname: x\n---\n", { ...meta, pinned: "22.3.0" })).toContain("github-pinned: 22.3.0\n");
 		});
 
-		it("keeps the file's line endings and BOM", () => {
-			const content = "﻿---\r\nname: theming\r\n---\r\nBody\r\n";
+		it("keeps the file's line endings", () => {
+			const content = "---\r\nname: theming\r\n---\r\nBody\r\n";
 			expect(injectGitHubMetadata(content, meta))
-				.toBe("﻿" + ["---", "name: theming", "metadata:", ...keys("  "), "---", "Body", ""].join("\r\n"));
+				.toBe(["---", "name: theming", "metadata:", ...keys("  "), "---", "Body", ""].join("\r\n"));
+		});
+
+		it("drops a byte order mark, which hides the frontmatter from gh skill", () => {
+			const content = "\uFEFF---\nname: theming\n---\nBody\n";
+			const result = injectGitHubMetadata(content, meta)!;
+			expect(result).toBe(["---", "name: theming", "metadata:", ...keys("  "), "---", "Body", ""].join("\n"));
+			expect(injectGitHubMetadata(result, meta)).toBe(result);
 		});
 	});
 

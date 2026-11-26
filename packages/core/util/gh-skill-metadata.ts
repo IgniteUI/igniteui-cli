@@ -131,7 +131,6 @@ export function gitTreeSha(fs: IFileSystem, dir: string): string | null {
 }
 
 interface Frontmatter {
-	bom: string;
 	eol: string;
 	/** Lines between the delimiters */
 	lines: string[];
@@ -140,8 +139,8 @@ interface Frontmatter {
 }
 
 function parseFrontmatter(content: string): Frontmatter | null {
-	const bom = content.startsWith("﻿") ? "﻿" : "";
-	const text = content.slice(bom.length);
+	// gh does not read a frontmatter that follows a byte order mark
+	const text = content.replace(/^\uFEFF/, "");
 	const first = /^---(\r?\n)/.exec(text);
 	if (!first) {
 		return null;
@@ -154,7 +153,7 @@ function parseFrontmatter(content: string): Frontmatter | null {
 		end = end < 0 ? text.length : end + 1;
 		const line = text.slice(position, end).replace(/\r?\n$/, "");
 		if (line === "---") {
-			return { bom, eol, lines, rest: text.slice(position) };
+			return { eol, lines, rest: text.slice(position) };
 		}
 		lines.push(line);
 		position = end;
@@ -243,6 +242,7 @@ function yamlScalar(value: string): string {
 
 /**
  * Adds the metadata `gh skill` uses to track a skill to a SKILL.md frontmatter, replacing earlier values.
+ * Drops a leading byte order mark.
  * Returns null when the file has no frontmatter or a `metadata` key that a text edit cannot extend.
  */
 export function injectGitHubMetadata(content: string, meta: GitHubSkillMetadata): string | null {
@@ -275,6 +275,6 @@ export function injectGitHubMetadata(content: string, meta: GitHubSkillMetadata)
 		result = [...lines.slice(0, block.start + 1), ...kept, ...added, ...lines.slice(block.end)];
 	}
 
-	const { bom, eol, rest } = frontmatter;
-	return `${bom}---${eol}${result.map(line => line + eol).join("")}${rest}`;
+	const { eol, rest } = frontmatter;
+	return `---${eol}${result.map(line => line + eol).join("")}${rest}`;
 }
