@@ -1,3 +1,8 @@
+# Unreleased
+
+## What's Changed
+* **chore(templates):** The AI skills bundled with `ig ai-config` are now stored as `SKILL.md.template`, so `gh skill` no longer lists this repository as a second source of the Ignite UI framework skills. `ig ai-config` still writes them as `SKILL.md`.
+
 # 16.0.1 (2026-11-24)
 
 ## What's Changed

@@ -479,6 +479,73 @@ describe("Unit - copyAISkillsToProject", () => {
 			expect(destFs.writeFile).toHaveBeenCalledWith(".claude/skills/grids/SKILL.md", content);
 		});
 
+		it("should write a bundled SKILL.md.template as SKILL.md", () => {
+			const skillFilePath = path.join(FAKE_SKILLS_ROOT, "grids", "SKILL.md.template");
+			const referencePath = path.join(FAKE_SKILLS_ROOT, "grids", "references", "paging.md");
+			const content = "# Grid skill";
+
+			spySrcFs({
+				glob: spyOn(FsFileSystem.prototype, "glob").and.callFake((dir: string) =>
+					dir === FAKE_SKILLS_ROOT ? [skillFilePath, referencePath] : []
+				),
+				readFile: spyOn(FsFileSystem.prototype, "readFile").and.returnValue(content)
+			});
+
+			const destFs = makeDestFs();
+			App.container.set(FS_TOKEN, destFs);
+			mockTemplateManager([FAKE_TEMPLATE_PATH]);
+
+			const result = copyAISkillsToProject(["claude"], "angular");
+
+			expect(result.details).toEqual([
+				{ path: ".claude/skills/grids/SKILL.md", action: "created" },
+				{ path: ".claude/skills/grids/references/paging.md", action: "created" }
+			]);
+			expect(destFs.writeFile).toHaveBeenCalledWith(".claude/skills/grids/SKILL.md", content);
+		});
+
+		it("should skip a bundled SKILL.md.template when the project's SKILL.md is identical", () => {
+			const skillFilePath = path.join(FAKE_SKILLS_ROOT, "grids", "SKILL.md.template");
+			const content = "# Grid skill";
+
+			spySrcFs({
+				glob: spyOn(FsFileSystem.prototype, "glob").and.callFake((dir: string) =>
+					dir === FAKE_SKILLS_ROOT ? [skillFilePath] : []
+				),
+				readFile: spyOn(FsFileSystem.prototype, "readFile").and.returnValue(content)
+			});
+
+			const destFs = makeDestFs({
+				fileExists: jasmine.createSpy("destFs.fileExists").and.callFake((p: string) =>
+					p === ".claude/skills/grids/SKILL.md"
+				),
+				readFile: jasmine.createSpy("destFs.readFile").and.returnValue(content)
+			});
+			App.container.set(FS_TOKEN, destFs);
+			mockTemplateManager([FAKE_TEMPLATE_PATH]);
+
+			const result = copyAISkillsToProject(["claude"], "angular");
+
+			expect(destFs.writeFile).not.toHaveBeenCalled();
+			expect(result.details).toEqual([{ path: ".claude/skills/grids/SKILL.md", action: "skipped" }]);
+		});
+
+		it("should not rename a SKILL.md.template that comes from a package", () => {
+			const dir = skillsDir("igniteui-angular");
+			const file = skillFile("igniteui-angular", "grids/SKILL.md.template");
+
+			const destFs = makeDestFs({
+				directoryExists: jasmine.createSpy("destFs.directoryExists").and.callFake((p: string) => p === dir),
+				glob: jasmine.createSpy("destFs.glob").and.callFake((d: string) => d === dir ? [file] : []),
+				readFile: jasmine.createSpy("destFs.readFile").and.returnValue("content")
+			});
+			App.container.set(FS_TOKEN, destFs);
+
+			copyAISkillsToProject(["claude"], "angular");
+
+			expect(destFs.writeFile).toHaveBeenCalledWith(".claude/skills/grids/SKILL.md.template", "content");
+		});
+
 		it("should read bundled skill sources from real disk FS even when destFs is virtual", () => {
 			// Simulates the schematics scenario: template files outside the project are read from disk,
 			// destFs (NgTreeFileSystem) writes into the virtual Tree.

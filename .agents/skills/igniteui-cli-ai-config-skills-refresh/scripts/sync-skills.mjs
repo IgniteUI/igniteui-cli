@@ -19,6 +19,12 @@ const SOURCES = {
 	blazor: { repo: "IgniteUI/igniteui-blazor", dest: "packages/cli/templates/blazor/igb/projects/ai-config/files/skills" }
 };
 
+// The bundled copy stores each SKILL.md as SKILL.md.template; in memory paths keep the upstream name.
+const SKILL_FILE = "SKILL.md";
+const BUNDLED_SUFFIX = ".template";
+const onDisk = (path) => (posix.basename(path) === SKILL_FILE ? path + BUNDLED_SUFFIX : path);
+const fromDisk = (path) => (posix.basename(path) === SKILL_FILE + BUNDLED_SUFFIX ? path.slice(0, -BUNDLED_SUFFIX.length) : path);
+
 const args = process.argv.slice(2);
 const value = (name, def) => {
 	const i = args.indexOf(name);
@@ -139,11 +145,13 @@ for (const fw of frameworks) {
 			.map((e) => [e.path.slice("skills/".length), e.sha]));
 		if (!Object.keys(remote).length) throw new Error(`no skills/ folder at ${ref}`);
 
-		const local = new Set(walk(destAbs));
+		const disk = walk(destAbs);
+		const stray = disk.filter((p) => posix.basename(p) === SKILL_FILE);
+		const local = new Set(disk.filter((p) => !stray.includes(p)).map(fromDisk));
 		const files = {};
 		const fetchList = [];
 		for (const [path, sha] of Object.entries(remote)) {
-			const abs = join(destAbs, path);
+			const abs = join(destAbs, onDisk(path));
 			if (local.has(path)) {
 				const buf = readFileSync(abs);
 				if (sameAsRemote(buf, sha)) {
@@ -155,7 +163,7 @@ for (const fw of frameworks) {
 			} else result.added.push(path);
 			fetchList.push([path, sha]);
 		}
-		result.deleted = [...local].filter((p) => !(p in remote)).sort();
+		result.deleted = [...[...local].filter((p) => !(p in remote)).map(onDisk), ...stray].sort();
 		await pool(fetchList, 6, async ([path, sha]) => {
 			const buf = await raw(repo, result.commit, path);
 			if (blobSha(buf) !== sha) throw new Error(`content of skills/${path} does not match its tree entry`);
@@ -169,12 +177,14 @@ for (const fw of frameworks) {
 			for (const path of result.deleted) unlinkSync(join(destAbs, path));
 			if (existsSync(destAbs)) pruneEmptyDirs(destAbs, true);
 			for (const path of [...result.added, ...result.modified]) {
-				const abs = join(destAbs, path);
+				const abs = join(destAbs, onDisk(path));
 				mkdirSync(dirname(abs), { recursive: true });
 				writeFileSync(abs, files[path]);
 			}
 			result.applied = true;
 		}
+		result.added = result.added.map(onDisk);
+		result.modified = result.modified.map(onDisk);
 	} catch (e) {
 		result.error = (e.stderr || e.message || String(e)).toString().trim();
 	}
