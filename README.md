@@ -185,7 +185,14 @@ ig ai-config --agents claude copilot generic --assistants vscode cursor
 
 This creates or updates the assistant-specific MCP config file (e.g. `.mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json`) with entries for the [Ignite UI MCP](#mcp-server) and `igniteui-theming` MCP servers (existing servers are preserved), copies AI coding skill files from installed Ignite UI packages, and generates agent-specific instruction files (e.g. `CLAUDE.md`, `AGENTS.md`).
 
-The `ig new` command also prompts for AI tool configuration as part of project creation.
+The skills carry the metadata that [`gh skill`](https://cli.github.com/manual/gh_skill) (GitHub CLI) tracks installed skills by, so `gh skill list` shows the Ignite UI repository each one comes from:
+
+- **Skills from an installed Ignite UI package** (Angular, React, Web Components) are tracked and pinned to your installed Ignite UI version, because they describe that version. `gh skill update` skips them. To move them, update the package and run `ig ai-config` again, or run `gh skill update --unpin`. `ig ai-config` always writes the installed package's skills, also over ones updated through `gh`.
+- **Skills bundled with the CLI** (Blazor, or a project where no installed package ships skills) are tracked and not pinned: `gh skill update` moves them to the framework repository's latest release. `ig ai-config` leaves a skill folder that `gh` installed or updated as it is and lists it in its output. To get the CLI's copy back, delete the skill folder and run `ig ai-config` again.
+
+In a project, `gh skill` looks in `.agents/skills`, `.claude/skills` and `.junie/skills`. For the other agent folders pass the folder, e.g. `gh skill update --dir .cursor/skills`; `ig ai-config` prints the command when it writes there. Skills from other packages, or without a `SKILL.md` frontmatter, are copied without this metadata.
+
+The `ig new` command also prompts for AI tool configuration as part of project creation. React and Web Components projects get their skills after the packages are installed, so they come from the installed package; with `--skip-install` the bundled skills are used.
 
 ## MCP Server
 
@@ -353,7 +360,7 @@ The CLI does not bundle the MCP server: `igniteui-cli` depends on `@igniteui/mcp
 
 ```bash
 npm ci
-npm run build-pack   # production build of every package, MCP server included; also refreshes the ai-config skills from the doc submodules
+npm run build-pack   # production build of every package, MCP server included; also refreshes the ai-config skills from each framework repo's latest release (checked out in the doc submodules)
 ```
 
 `npm pack` in `packages/cli/` and in `packages/igniteui-mcp/igniteui-doc-mcp/` then produces the two tarballs; the MCP one contains the documentation database and the API reference data.

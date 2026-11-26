@@ -17,6 +17,9 @@ import {
 	type BaseTemplateManager,
 	TEMPLATE_MANAGER,
 	type AISkillsCopyResult,
+	getSkillsDir,
+	isScannedByGhSkill,
+	type SkillsSource,
 } from "@igniteui/cli-core";
 import { ArgumentsCamelCase, CommandModule } from "yargs";
 
@@ -44,14 +47,28 @@ function logFileActions(result: AISkillsCopyResult): void {
 }
 
 function logResultSummary(result: AISkillsCopyResult, label: string): void {
+	const written = result.details.filter(d => d.action !== "skipped").length;
+	const managed = result.managedExternally?.length ?? 0;
 	if (result.failed > 0) {
 		Util.warn(`Failed to write ${result.failed} ${label} file(s) out of ${result.found}.`, "yellow");
-	} else if (result.found > 0 && result.skipped === result.found) {
-		Util.log(Util.greenCheck() + ` ${label} file(s) already up-to-date.`);
-	} else if (result.found > 0) {
-		const written = result.found - result.skipped;
+	} else if (written > 0) {
 		Util.log(Util.greenCheck() + ` ${written} ${label} file(s) created or updated.`);
+	} else if (managed > 0 && result.skipped === 0) {
+		Util.log(Util.greenCheck() + ` ${label} file(s) are managed by gh skill. Nothing to write.`);
+	} else if (result.found > 0) {
+		Util.log(Util.greenCheck() + ` ${label} file(s) already up-to-date.`);
 	}
+}
+
+function describeTracking(source: SkillsSource): string {
+	if (!source.github) {
+		return "  Not tracked by gh skill: no source information for these skills";
+	}
+	const repo = source.github.repo.replace("https://github.com/", "");
+	const version = source.github.ref.replace(/^refs\/(tags|heads)\//, "");
+	return source.github.pinned
+		? `  Tracked by gh skill as ${repo}, pinned to your installed Ignite UI version ${source.github.pinned}`
+		: `  Tracked by gh skill as ${repo} at ${version}; update with: gh skill update`;
 }
 
 export function configureSkills(agents: AIAgentTarget[], framework: string, verbose = true): void {
@@ -69,8 +86,25 @@ export function configureSkills(agents: AIAgentTarget[], framework: string, verb
 			} else {
 				Util.log("Using bundled Ignite UI skills");
 			}
+			Util.log(describeTracking(source));
+		}
+		for (const file of result.untracked ?? []) {
+			Util.log(`  Not tracked by gh skill: ${file} has no frontmatter or metadata that can be extended`);
 		}
 		logFileActions(result);
+	}
+
+	const managed = result.managedExternally ?? [];
+	if (managed.length) {
+		Util.log(`Left ${managed.length} skill(s) managed by gh skill as they are:`);
+		managed.forEach(dir => Util.log(`  ${dir}`));
+		Util.log("  To get the copy bundled with the CLI back, delete the skill folder and run ig ai-config again.");
+	}
+
+	const unscanned = agents.filter(a => !isScannedByGhSkill(a)).map(getSkillsDir);
+	if (unscanned.length && result.sources.some(source => source.github)) {
+		Util.log(`gh skill does not look in ${unscanned.join(", ")} by default. Pass the folder, e.g. ` +
+			`gh skill list --dir ${unscanned[0]} or gh skill update --dir ${unscanned[0]}`);
 	}
 
 	logResultSummary(result, "AI skill");

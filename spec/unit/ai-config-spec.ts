@@ -852,6 +852,141 @@ describe("Unit - ai-config command", () => {
 			expect(Util.log).toHaveBeenCalledWith("Using bundled Ignite UI skills");
 		});
 
+		describe("gh skill tracking", () => {
+			const SKILL = "---\nname: grids\n---\n# Grids\n";
+			const GH_MANAGED = "---\nmetadata:\n    github-repo: https://github.com/IgniteUI/igniteui-blazor\nname: grids\n---\n# Newer\n";
+			const SHA = "48e0858ca8dc08c82a020fe6b5b4fe5be0f71fb4";
+			const logged = () => (Util.log as jasmine.Spy).calls.allArgs().map(a => a[0] as string);
+
+			function projectFs(files: { [p: string]: string }): IFileSystem {
+				return {
+					fileExists: (p: string) => p in files,
+					readFile: (p: string) => {
+						if (!(p in files)) {
+							throw new Error(`ENOENT: ${p}`);
+						}
+						return files[p];
+					},
+					writeFile: (p: string, text: string) => { files[p] = text; },
+					directoryExists: (p: string) => Object.keys(files).some(f => f.startsWith(`${p}/`)),
+					glob: (dir: string) => Object.keys(files).filter(f => f.startsWith(`${dir}/`))
+				} as unknown as IFileSystem;
+			}
+
+			function useBundledSkills(project: { [p: string]: string }) {
+				const root = path.join("/fake/files", "skills");
+				const bundled: { [p: string]: string } = {
+					[path.join(root, "grids", "SKILL.md.template")]: SKILL,
+					[path.join(root, "theming", "SKILL.md.template")]: SKILL.replace(/grids/gi, "theming"),
+					[path.join("/fake/files", "skills-source.json")]: JSON.stringify({
+						repo: "https://github.com/IgniteUI/igniteui-blazor", ref: "refs/tags/1.0.1", commit: SHA,
+						skills: { grids: SHA, theming: SHA }
+					})
+				};
+				App.container.set(FS_TOKEN, projectFs(project));
+				App.container.set(TEMPLATE_MANAGER, jasmine.createSpyObj("TemplateManager", {
+					getFrameworkById: {
+						projectLibraries: [{
+							getProject: (id: string) => id === "ai-config" ? { templatePaths: ["/fake/files"] } : null
+						}]
+					}
+				}));
+				spyOn(FsFileSystem.prototype, "glob").and.callFake((d: string) =>
+					Object.keys(bundled).filter(f => f.startsWith(d + path.sep)));
+				spyOn(FsFileSystem.prototype, "readFile").and.callFake(((p: string) => {
+					if (!(p in bundled)) {
+						throw new Error(`ENOENT: ${p}`);
+					}
+					return bundled[p];
+				}) as any);
+			}
+
+			function usePackageSkills() {
+				App.container.set(FS_TOKEN, projectFs({
+					"node_modules/igniteui-angular/package.json": JSON.stringify({ version: "22.3.1" }),
+					[`${angularSkillsDir}/grids/SKILL.md`]: SKILL
+				}));
+			}
+
+			it("says package skills are tracked and pinned to the installed version", () => {
+				usePackageSkills();
+
+				configureSkills(["claude"], "angular");
+
+				expect(Util.log).toHaveBeenCalledWith(
+					"  Tracked by gh skill as IgniteUI/igniteui-angular, pinned to your installed Ignite UI version 22.3.1");
+				expect(logged().some(m => m.includes("--dir"))).toBeFalse();
+			});
+
+			it("says bundled skills are tracked and how to update them", () => {
+				useBundledSkills({});
+
+				configureSkills(["generic"], "blazor");
+
+				expect(Util.log).toHaveBeenCalledWith(
+					"  Tracked by gh skill as IgniteUI/igniteui-blazor at 1.0.1; update with: gh skill update");
+				expect(Util.log).toHaveBeenCalledWith(jasmine.stringContaining("2 AI skill file(s) created or updated"));
+			});
+
+			it("says so when the skills are not tracked", () => {
+				App.container.set(FS_TOKEN, projectFs({ [`${angularSkillsDir}/grids/SKILL.md`]: SKILL }));
+
+				configureSkills(["claude"], "angular");
+
+				expect(logged().some(m => m.includes("Not tracked by gh skill"))).toBeTrue();
+			});
+
+			it("prints the --dir commands for folders gh skill does not scan", () => {
+				usePackageSkills();
+
+				configureSkills(["claude", "cursor", "copilot"], "angular", false);
+
+				const hints = logged().filter(m => m.includes("--dir"));
+				expect(hints).toEqual([
+					"gh skill does not look in .cursor/skills, .github/skills by default. Pass the folder, e.g. " +
+						"gh skill list --dir .cursor/skills or gh skill update --dir .cursor/skills"
+				]);
+			});
+
+			it("reports all skills as managed by gh skill without a warning or a written count", () => {
+				useBundledSkills({
+					".claude/skills/grids/SKILL.md": GH_MANAGED,
+					".claude/skills/theming/SKILL.md": GH_MANAGED
+				});
+
+				configureSkills(["claude"], "blazor", false);
+
+				expect(Util.warn).not.toHaveBeenCalled();
+				expect(Util.log).toHaveBeenCalledWith("Left 2 skill(s) managed by gh skill as they are:");
+				expect(Util.log).toHaveBeenCalledWith("  .claude/skills/grids");
+				expect(Util.log).toHaveBeenCalledWith("  .claude/skills/theming");
+				expect(logged().some(m => m.includes("created or updated"))).toBeFalse();
+				expect(Util.log).toHaveBeenCalledWith(jasmine.stringContaining("AI skill file(s) are managed by gh skill. Nothing to write."));
+			});
+
+			it("counts only written files when some skills are managed by gh skill", () => {
+				useBundledSkills({ ".claude/skills/grids/SKILL.md": GH_MANAGED });
+
+				configureSkills(["claude"], "blazor", false);
+
+				expect(Util.log).toHaveBeenCalledWith("Left 1 skill(s) managed by gh skill as they are:");
+				expect(Util.log).toHaveBeenCalledWith(jasmine.stringContaining("1 AI skill file(s) created or updated"));
+			});
+
+			it("reports up-to-date when the rest is identical and some skills are managed by gh skill", () => {
+				const project: { [p: string]: string } = {};
+				useBundledSkills(project);
+				configureSkills(["claude"], "blazor", false);
+				project[".claude/skills/grids/SKILL.md"] = GH_MANAGED;
+				(Util.log as jasmine.Spy).calls.reset();
+
+				configureSkills(["claude"], "blazor", false);
+
+				expect(Util.log).toHaveBeenCalledWith("Left 1 skill(s) managed by gh skill as they are:");
+				expect(Util.log).toHaveBeenCalledWith(jasmine.stringContaining("AI skill file(s) already up-to-date"));
+			});
+		});
+
 		it("suppresses per-file and source messages when verbose is false", () => {
 			const skillFile = `${angularSkillsDir}/angular.md`;
 			const mockFs: IFileSystem = {

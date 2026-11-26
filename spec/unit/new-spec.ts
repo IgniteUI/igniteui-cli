@@ -463,7 +463,7 @@ describe("Unit - New command", () => {
 			});
 			configureSpy.and.callFake(() => {
 				callOrder.push("configure");
-				return Promise.resolve();
+				return Promise.resolve({ agents: [], assistants: [] });
 			});
 
 			await newCmd.handler({ name: "Test", framework: "jq", agents: ["claude"], _: ["new"], $0: "new" });
@@ -478,7 +478,7 @@ describe("Unit - New command", () => {
 			configureSpy.and.callFake(() => {
 				// capture the chdir calls made before configure was invoked
 				cwdDuringConfigure = chdirSpy.calls.mostRecent()?.args[0];
-				return Promise.resolve();
+				return Promise.resolve({ agents: [], assistants: [] });
 			});
 
 			await newCmd.handler({ name: "MyProject", framework: "jq", agents: ["claude"], _: ["new"], $0: "new" });
@@ -497,6 +497,51 @@ describe("Unit - New command", () => {
 
 			expect(PackageManager.installPackages).not.toHaveBeenCalled();
 			expect(configureSpy).toHaveBeenCalledWith("jq", jasmine.objectContaining({ agents: ["claude"] }));
+		});
+
+		it("copies skills after the package install, from within the project directory", async () => {
+			createProjectMocks();
+			const callOrder: string[] = [];
+			const chdirSpy = process.chdir as jasmine.Spy;
+			(PackageManager.installPackages as jasmine.Spy).and.callFake(() => {
+				callOrder.push("install");
+				return Promise.resolve();
+			});
+			configureSpy.and.callFake(() => {
+				callOrder.push("configure");
+				return Promise.resolve({ agents: ["claude"], assistants: [] });
+			});
+			const skillsSpy = spyOn(aiConfig, "configureSkills").and.callFake(() => {
+				callOrder.push(`skills in ${chdirSpy.calls.mostRecent()?.args[0]}`);
+			});
+
+			await newCmd.handler({ name: "Test", framework: "react", agents: ["claude"], _: ["new"], $0: "new" });
+
+			expect(callOrder).toEqual(["configure", "install", "skills in Test"]);
+			expect(configureSpy).toHaveBeenCalledWith("react", jasmine.objectContaining({ skills: false }));
+			expect(skillsSpy).toHaveBeenCalledOnceWith(["claude"], "react");
+		});
+
+		it("copies skills during configure when skipInstall is true", async () => {
+			createProjectMocks();
+			configureSpy.and.returnValue(Promise.resolve({ agents: ["claude"], assistants: [] }));
+			const skillsSpy = spyOn(aiConfig, "configureSkills");
+
+			await newCmd.handler({ name: "Test", framework: "react", skipInstall: true, agents: ["claude"], _: ["new"], $0: "new" });
+
+			expect(configureSpy).toHaveBeenCalledWith("react", jasmine.objectContaining({ skills: true }));
+			expect(skillsSpy).not.toHaveBeenCalled();
+			expect(PackageManager.installPackages).not.toHaveBeenCalled();
+		});
+
+		it("does not copy skills after the install when no agents were selected", async () => {
+			createProjectMocks();
+			const skillsSpy = spyOn(aiConfig, "configureSkills");
+
+			await newCmd.handler({ name: "Test", framework: "react", agents: ["none"], _: ["new"], $0: "new" });
+
+			expect(PackageManager.installPackages).toHaveBeenCalled();
+			expect(skillsSpy).not.toHaveBeenCalled();
 		});
 
 		it("does not call configure when project creation fails (bad name)", async () => {
