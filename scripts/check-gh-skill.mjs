@@ -51,7 +51,16 @@ if (args.includes("--cli") && !/^[@\w./-]+$/.test(cliSpec ?? "")) {
 	console.error("--cli needs an npm package spec, e.g. igniteui-cli@latest");
 	process.exit(1);
 }
-const igCommand = args.includes("--cli") ? `npx -y ${cliSpec}` : `node "${join(root, "packages/cli/bin/execute.js")}"`;
+const publishedCli = args.includes("--cli");
+const igCommand = publishedCli ? `npx -y ${cliSpec}` : `node "${join(root, "packages/cli/bin/execute.js")}"`;
+
+/** The records of where the bundled skills of the CLI in this checkout were taken from */
+const SOURCE_RECORDS = {
+	angular: "packages/igx-templates/igx-ts/projects/ai-config/files/skills-source.json",
+	blazor: "packages/cli/templates/blazor/igb/projects/ai-config/files/skills-source.json",
+	react: "packages/cli/templates/react/igr-ts/projects/ai-config/files/skills-source.json",
+	webcomponents: "packages/cli/templates/webcomponents/igc-ts/projects/ai-config/files/skills-source.json"
+};
 
 function project(name, setup) {
 	const dir = mkdtempSync(join(tmpdir(), `gh-skill-${name}-`));
@@ -89,10 +98,11 @@ function checkTracked(label, dir, folder, { repo, pinned, scanned }) {
 		} else if (!!entry.pinned !== !!pinned) {
 			fail(`${label}: ${folder}/${skill} is ${entry.pinned ? "" : "not "}pinned`);
 		}
-		if (new RegExp(`${skill} has no GitHub metadata`).test(update)) {
+		if (update.includes(`${skill} has no GitHub metadata`)) {
 			fail(`${label}: gh skill update reports no GitHub metadata for ${folder}/${skill}`);
 		}
-		if (pinned && !new RegExp(`${skill} is pinned to ${pinned.replace(/\./g, "\\.")}`).test(update)) {
+		// the whole notice, so that a longer version (22.3.10 for 22.3.1) does not pass
+		if (pinned && !update.includes(`${skill} is pinned to ${pinned} (skipped)`)) {
 			fail(`${label}: gh skill update does not report ${folder}/${skill} as pinned to ${pinned}`);
 		}
 	}
@@ -109,19 +119,38 @@ function metadata(file) {
 
 /**
  * Compares the ref and tree SHAs written to .claude/skills with the repository.
- * Package skills must be at the tag of the installed version, bundled skills at the ref of their skills-source.json.
+ * Package skills must be at the tag of the installed version and pinned to it.
+ * Bundled skills must be at the ref of their skills-source.json in this checkout. The record of a published CLI (--cli)
+ * is inside its package, so there the ref only has to be a release tag, which is where bundled skills are taken from.
  */
-function checkTreeShas(label, dir, repo, version) {
+function checkTreeShas(label, dir, repo, { version, framework }) {
 	const before = failures.length;
 	const folder = ".claude/skills";
 	const written = skillDirs(join(dir, folder)).map((skill) => ({ skill, ...metadata(join(dir, folder, skill, "SKILL.md")) }));
-	const ref = version ? `refs/tags/${version}` : written[0]?.["github-ref"];
+	let ref;
+	if (version) {
+		ref = `refs/tags/${version}`;
+	} else if (publishedCli) {
+		ref = written[0]?.["github-ref"];
+		if (ref && !ref.startsWith("refs/tags/")) {
+			fail(`${label}: bundled skills have github-ref '${ref}', expected a release tag`);
+		}
+	} else {
+		try {
+			ref = JSON.parse(readFileSync(join(root, SOURCE_RECORDS[framework]), "utf8")).ref;
+		} catch {
+			return fail(`${label}: cannot read ${SOURCE_RECORDS[framework]}`);
+		}
+	}
 	if (!ref) {
-		return fail(`${label}: no github-ref in ${folder}`);
+		return fail(`${label}: no github-ref to compare the skills in ${folder} with`);
 	}
 	for (const entry of written) {
 		if (entry["github-ref"] !== ref) {
 			fail(`${label}: ${entry.skill} has github-ref '${entry["github-ref"]}', expected ${ref}`);
+		}
+		if (version && entry["github-pinned"] !== version) {
+			fail(`${label}: ${entry.skill} has github-pinned '${entry["github-pinned"]}', expected ${version}`);
 		}
 		if (!version && entry["managed-by"] !== "igniteui-cli") {
 			fail(`${label}: ${entry.skill} has no managed-by marker`);
@@ -164,7 +193,7 @@ function compat() {
 		for (const folder of [".github/skills", ".cursor/skills"]) {
 			checkTracked("blazor (bundled)", blazor, folder, { repo: `${OWNER}/igniteui-blazor`, scanned: false });
 		}
-		checkTreeShas("blazor (bundled)", blazor, `${OWNER}/igniteui-blazor`);
+		checkTreeShas("blazor (bundled)", blazor, `${OWNER}/igniteui-blazor`, { framework: "blazor" });
 
 		// package skills: tracked, pinned to the installed version, which must be a tag with the same skill trees
 		const packages = [
@@ -178,7 +207,7 @@ function compat() {
 			temp.push(dir);
 			aiConfig(dir, framework, ["claude"]);
 			checkTracked(`${framework} (bundled)`, dir, ".claude/skills", { repo: `${OWNER}/${name}`, scanned: true });
-			checkTreeShas(`${framework} (bundled)`, dir, `${OWNER}/${name}`);
+			checkTreeShas(`${framework} (bundled)`, dir, `${OWNER}/${name}`, { framework });
 		}
 
 		for (const { framework, name } of packages) {
@@ -191,7 +220,7 @@ function compat() {
 			const repo = `${OWNER}/${name}`;
 			checkTracked(label, dir, ".claude/skills", { repo, pinned: version, scanned: true });
 			checkTracked(label, dir, ".cursor/skills", { repo, pinned: version, scanned: false });
-			checkTreeShas(label, dir, repo, version);
+			checkTreeShas(label, dir, repo, { version });
 		}
 	} finally {
 		for (const dir of temp) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
