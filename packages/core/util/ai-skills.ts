@@ -83,6 +83,8 @@ export interface AISkillsCopyResult {
 	sources: SkillsSource[];
 	/** Skill folders left as they are because `gh skill` installed or updated them. Their files count as found, not as skipped. */
 	managedExternally?: string[];
+	/** Skill folders that `gh skill` installed or updated and that were replaced with the installed package's skills */
+	replacedExternally?: string[];
 	/** SKILL.md files of a tracked source that were copied without `gh skill` metadata */
 	untracked?: string[];
 	/** Skipped files that belong to a skill folder, as opposed to files next to the skill folders */
@@ -171,7 +173,8 @@ function resolveSkillsRoots(framework: string): SkillsSource[] {
  */
 export function copyAISkillsToProject(agents: AIAgentTarget[], framework: string): AISkillsCopyResult {
 	const result: AISkillsCopyResult = {
-		found: 0, skipped: 0, failed: 0, details: [], sources: [], managedExternally: [], untracked: [], skippedInSkills: 0
+		found: 0, skipped: 0, failed: 0, details: [], sources: [], managedExternally: [], replacedExternally: [], untracked: [],
+		skippedInSkills: 0
 	};
 	// Destination writes respect the App FS (which may be virtual):
 	const destFs = App.container.get<IFileSystem>(FS_TOKEN);
@@ -237,11 +240,8 @@ export function copyAISkillsToProject(agents: AIAgentTarget[], framework: string
 		for (const agent of agents) {
 			const outputDir = multiRoot ? `${getSkillsDir(agent)}/${pkgDirName}` : getSkillsDir(agent);
 			const managed = new Map<string, boolean>();
+			/** Whether the skill folder in the project is one that `gh skill` installed or updated */
 			const isManagedExternally = (skillDir: string): boolean => {
-				// a package is the version the project uses, so its skills always replace what is there
-				if (source.type !== "bundled") {
-					return false;
-				}
 				if (!managed.has(skillDir)) {
 					const skillFile = `${outputDir}/${skillDir}/${AI_SKILL_FILE}`;
 					let external = false;
@@ -249,7 +249,7 @@ export function copyAISkillsToProject(agents: AIAgentTarget[], framework: string
 						external = destFs.fileExists(skillFile) && isManagedByGhSkill(destFs.readFile(skillFile));
 					} catch { /* unreadable: treat as the CLI's own */ }
 					managed.set(skillDir, external);
-					if (external) {
+					if (external && source.type === "bundled") {
 						result.managedExternally!.push(`${outputDir}/${skillDir}`);
 					}
 				}
@@ -260,7 +260,10 @@ export function copyAISkillsToProject(agents: AIAgentTarget[], framework: string
 				result.found++;
 				const dest = `${outputDir}/${file.rel}`;
 				const separator = file.rel.indexOf("/");
-				if (separator > 0 && isManagedExternally(file.rel.slice(0, separator))) {
+				const skillDir = separator > 0 ? file.rel.slice(0, separator) : null;
+				const external = skillDir !== null && isManagedExternally(skillDir);
+				// bundled skills leave such a folder as it is; a package is the version the project uses, so its skills replace it
+				if (external && source.type === "bundled") {
 					continue;
 				}
 
@@ -278,6 +281,9 @@ export function copyAISkillsToProject(agents: AIAgentTarget[], framework: string
 						}
 						destFs.writeFile(dest, newContent);
 						result.details.push({ path: dest, action: "updated" });
+						if (external && file.rel === `${skillDir}/${AI_SKILL_FILE}`) {
+							result.replacedExternally!.push(`${outputDir}/${skillDir}`);
+						}
 					} else {
 						destFs.writeFile(dest, newContent);
 						result.details.push({ path: dest, action: "created" });

@@ -101,6 +101,13 @@ export function configureSkills(agents: AIAgentTarget[], framework: string, verb
 		Util.log("  To get the copy bundled with the CLI back, delete the skill folder and run ig ai-config again.");
 	}
 
+	const replaced = result.replacedExternally ?? [];
+	if (replaced.length) {
+		Util.log(`Replaced ${replaced.length} skill(s) that gh skill had updated with the installed package's skills:`);
+		replaced.forEach(dir => Util.log(`  ${dir}`));
+		Util.log("  These skills follow your installed Ignite UI version. To move them, update the package and run ig ai-config again.");
+	}
+
 	const unscanned = agents.filter(a => !isScannedByGhSkill(a)).map(getSkillsDir);
 	if (unscanned.length && result.sources.some(source => source.github)) {
 		Util.log(`gh skill does not look in ${unscanned.join(", ")} by default. Pass the folder, e.g. ` +

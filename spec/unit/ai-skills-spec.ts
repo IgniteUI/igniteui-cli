@@ -934,6 +934,20 @@ describe("Unit - copyAISkillsToProject gh skill tracking", () => {
 
 		expect(readSkillMetadata(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"])["github-pinned"]).toBe("22.3.1");
 		expect(result.managedExternally).toEqual([]);
+		expect(result.replacedExternally).toEqual([".claude/skills/igniteui-x-grids"]);
+	});
+
+	it("does not report a package skill the CLI wrote earlier as replaced", () => {
+		const fs = memoryFs(packageFiles("igniteui-angular", "22.3.1"));
+		App.container.set(FS_TOKEN, fs);
+		copyAISkillsToProject(["claude"], "angular");
+		// a newer package version rewrites the folder
+		fs.files["node_modules/igniteui-angular/package.json"] = JSON.stringify({ name: "igniteui-angular", version: "22.3.2" });
+
+		const result = copyAISkillsToProject(["claude"], "angular");
+
+		expect(readSkillMetadata(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"])["github-pinned"]).toBe("22.3.2");
+		expect(result.replacedExternally).toEqual([]);
 	});
 
 	it("adds unpinned metadata and the CLI marker to bundled skills from the source record", () => {

@@ -904,8 +904,9 @@ describe("Unit - ai-config command", () => {
 				}) as any);
 			}
 
-			function usePackageSkills() {
+			function usePackageSkills(project: { [p: string]: string } = {}) {
 				App.container.set(FS_TOKEN, projectFs({
+					...project,
 					"node_modules/igniteui-angular/package.json": JSON.stringify({ version: "22.3.1" }),
 					[`${angularSkillsDir}/grids/SKILL.md`]: SKILL
 				}));
@@ -949,6 +950,28 @@ describe("Unit - ai-config command", () => {
 					"gh skill does not look in .cursor/skills, .github/skills by default. Pass the folder, e.g. " +
 						"gh skill list --dir .cursor/skills or gh skill update --dir .cursor/skills"
 				]);
+			});
+
+			it("lists package skills that replace ones gh skill had updated, also when not verbose", () => {
+				usePackageSkills({ ".claude/skills/grids/SKILL.md": GH_MANAGED });
+
+				configureSkills(["claude"], "angular", false);
+
+				expect(Util.log).toHaveBeenCalledWith("Replaced 1 skill(s) that gh skill had updated with the installed package's skills:");
+				expect(Util.log).toHaveBeenCalledWith("  .claude/skills/grids");
+				expect(logged().some(m => m.startsWith("Left "))).toBeFalse();
+				expect(Util.log).toHaveBeenCalledWith(jasmine.stringContaining("1 AI skill file(s) created or updated"));
+			});
+
+			it("does not mention replaced skills when the package skills were written by the CLI", () => {
+				usePackageSkills();
+				configureSkills(["claude"], "angular", false);
+				(Util.log as jasmine.Spy).calls.reset();
+
+				configureSkills(["claude"], "angular", false);
+
+				expect(logged().some(m => m.startsWith("Replaced "))).toBeFalse();
+				expect(Util.log).toHaveBeenCalledWith(jasmine.stringContaining("AI skill file(s) already up-to-date"));
 			});
 
 			it("reports all skills as managed by gh skill without a warning or a written count", () => {
