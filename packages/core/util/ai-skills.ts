@@ -222,7 +222,8 @@ export function copyAISkillsToProject(agents: AIAgentTarget[], framework: string
 					ref: github.ref,
 					treeSha,
 					pinned: github.pinned,
-					managedByCli: source.type === "bundled"
+					// package skills too: a later run that falls back to the bundled skills must replace them
+					managedByCli: true
 				});
 				if (tracked) {
 					content = tracked;

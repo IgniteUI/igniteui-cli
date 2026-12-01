@@ -874,7 +874,8 @@ describe("Unit - copyAISkillsToProject gh skill tracking", () => {
 			"github-pinned": "22.3.1",
 			"github-ref": resolvePackageGitHubSource("igniteui-angular", "22.3.1")!.ref,
 			"github-repo": "https://github.com/IgniteUI/igniteui-angular",
-			"github-tree-sha": treeSha!
+			"github-tree-sha": treeSha!,
+			"managed-by": "igniteui-cli"
 		});
 		expect(fs.files[".claude/skills/README.md"]).toBe("# Skills\n");
 		expect(fs.files[".claude/skills/igniteui-x-grids/references/paging.md"]).toBe("# Paging\n");
@@ -1019,6 +1020,29 @@ describe("Unit - copyAISkillsToProject gh skill tracking", () => {
 		expect(result.managedExternally).toEqual([]);
 		expect(result.details.filter(d => d.action === "updated").map(d => d.path))
 			.toEqual([".claude/skills/igniteui-x-grids/references/paging.md"]);
+	});
+
+	it("replaces a package skill the CLI wrote earlier when a later run falls back to the bundled skills", () => {
+		const fs = memoryFs(packageFiles("igniteui-angular", "22.3.1"));
+		App.container.set(FS_TOKEN, fs);
+		copyAISkillsToProject(["claude"], "angular");
+		expect(readSkillMetadata(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"])["github-pinned"]).toBe("22.3.1");
+
+		// the package is gone, e.g. node_modules was removed
+		Object.keys(fs.files).filter(f => f.startsWith("node_modules/")).forEach(f => delete fs.files[f]);
+		bundledFiles(RECORD);
+
+		const result = copyAISkillsToProject(["claude"], "angular");
+
+		expect(result.sources[0].type).toBe("bundled");
+		expect(result.managedExternally).toEqual([]);
+		expect(readSkillMetadata(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"])).toEqual({
+			"github-path": "skills/igniteui-x-grids",
+			"github-ref": RECORD.ref,
+			"github-repo": RECORD.repo,
+			"github-tree-sha": SHA,
+			"managed-by": "igniteui-cli"
+		});
 	});
 });
 
