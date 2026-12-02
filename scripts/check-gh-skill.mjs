@@ -2,6 +2,7 @@
 // Scheduled checks that `gh skill` (GitHub CLI, 2.90+) still works with the Ignite UI skills. Both need the network.
 //   node scripts/check-gh-skill.mjs duplicates
 //     fails when `gh skill search` lists one skill name in more than one IgniteUI repository
+//     and warns, without failing, about repositories of other owners that publish a skill under one of these names
 //   node scripts/check-gh-skill.mjs compat [--cli <npm spec>]
 //     runs `ig ai-config` in temporary projects and fails when `gh skill` does not track the written skills
 //     or their ref and tree SHAs differ from the repository.
@@ -22,6 +23,10 @@ const fail = (message) => {
 	console.log(`  FAIL ${message}`);
 };
 const pass = (message) => console.log(`  ok   ${message}`);
+const warn = (message) => {
+	console.log(`  WARN ${message}`);
+	if (process.env.GITHUB_ACTIONS) console.log(`::warning title=gh skill::${message}`);
+};
 
 const gh = (ghArgs, cwd) => execFileSync("gh", ghArgs, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 const ghJson = (ghArgs, cwd) => JSON.parse(gh(ghArgs, cwd));
@@ -44,6 +49,30 @@ function duplicates() {
 		}
 	}
 	if (!failures.length) pass("every skill name comes from one repository");
+	outsideCopies(new Set(results.map((r) => r.skillName)));
+}
+
+/** Repositories of other owners cannot be fixed from here, so their copies are reported and never fail the check */
+function outsideCopies(names) {
+	let results;
+	try {
+		results = ghJson(["skill", "search", "igniteui", "--limit", String(SEARCH_LIMIT), "--json", "repo,skillName"]);
+	} catch (error) {
+		return warn(`cannot search outside ${OWNER}: ${String(error.message).split("\n")[0]}`);
+	}
+	if (results.length >= SEARCH_LIMIT) {
+		warn(`${results.length} results of the search outside ${OWNER} reach the limit of ${SEARCH_LIMIT}: some copies may be missing`);
+	}
+	const byRepo = new Map();
+	for (const { skillName, repo } of results) {
+		if (names.has(skillName) && !repo.toLowerCase().startsWith(`${OWNER.toLowerCase()}/`)) {
+			byRepo.set(repo, (byRepo.get(repo) ?? new Set()).add(skillName));
+		}
+	}
+	for (const [repo, skills] of byRepo) {
+		warn(`${repo} publishes ${[...skills].join(", ")}`);
+	}
+	if (!byRepo.size) pass(`no repository outside ${OWNER} publishes these skill names`);
 }
 
 const cliSpec = args[args.indexOf("--cli") + 1];
