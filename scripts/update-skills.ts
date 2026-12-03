@@ -1,6 +1,6 @@
 import { execFileSync } from "child_process";
-import { cpSync, existsSync, rmSync } from "fs";
-import { join, relative, resolve } from "path";
+import { cpSync, existsSync, readdirSync, renameSync, rmSync } from "fs";
+import { basename, join, relative, resolve } from "path";
 
 const root = resolve(__dirname, "..");
 const branch = process.argv[2] || "master";
@@ -65,6 +65,11 @@ for (const { name, repo, src, dest } of mappings) {
 		rmSync(dest, { recursive: true, force: true });
 	}
 	cpSync(src, dest, { recursive: true });
+	for (const entry of readdirSync(dest, { recursive: true, encoding: "utf8" })) {
+		if (basename(entry) === "SKILL.md") {
+			renameSync(join(dest, entry), join(dest, `${entry}.template`));
+		}
+	}
 	// eslint-disable-next-line no-console
 	console.log(`[update-skills] Updated ${name} skills`);
 }

@@ -81,6 +81,9 @@ export type SkillsSource =
 export const AGENTS_TEMPLATE_FILE = "AGENTS.md";
 export const AI_CONFIG_PROJECT_ID = "ai-config";
 export const AI_SKILLS_DIR_NAME = "skills";
+export const AI_SKILL_FILE = "SKILL.md";
+/** Name of a skill file in the bundled templates, so tools that index SKILL.md don't list the copies as a skill source */
+export const AI_BUNDLED_SKILL_FILE = `${AI_SKILL_FILE}.template`;
 
 /**
  * Returns the `files/` directory of the ai-config project template for the
@@ -174,7 +177,10 @@ export function copyAISkillsToProject(agents: AIAgentTarget[], framework: string
 				result.found++;
 				// Strip the leading '/' of tree-rooted paths (NgTreeFileSystem) so both sides resolve against
 				// the same base; native path.relative is case-insensitive on Windows, where glob upper-cases the drive letter
-				const rel = path.relative(skillsRoot.replace(/^\//, ""), p.replace(/^\//, "")).replace(/\\/g, "/");
+				let rel = path.relative(skillsRoot.replace(/^\//, ""), p.replace(/^\//, "")).replace(/\\/g, "/");
+				if (source.type === "bundled" && path.posix.basename(rel) === AI_BUNDLED_SKILL_FILE) {
+					rel = rel.slice(0, -AI_BUNDLED_SKILL_FILE.length) + AI_SKILL_FILE;
+				}
 				const dest = multiRoot
 					? `${outputDir}/${pkgDirName}/${rel}`
 					: `${outputDir}/${rel}`;

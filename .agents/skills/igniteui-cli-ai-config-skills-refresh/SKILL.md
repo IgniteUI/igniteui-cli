@@ -15,6 +15,8 @@ Mirrors each framework repository's `skills/` folder into the **bundled skills**
 | webcomponents | `IgniteUI/igniteui-webcomponents` | `packages/cli/templates/webcomponents/igc-ts/projects/ai-config/files/skills` |
 | blazor | `IgniteUI/igniteui-blazor` | `packages/cli/templates/blazor/igb/projects/ai-config/files/skills` |
 
+In the bundled copy every `SKILL.md` is stored as `SKILL.md.template`, so `gh skill` and other tools that index `SKILL.md` files do not list this repository as a second source of the framework skills. `copyAISkillsToProject` writes it back as `SKILL.md` in the user's project. Both copy tools apply the rename; a file named `SKILL.md` under a bundled `skills/` folder is a mistake, and `spec/templates/*-spec.ts` fail on it.
+
 The release build (`npm run build-pack`, run by `npm-publish.yml`) re-copies the same folders from `master` through `scripts/update-skills.ts`, so the published package always ships `master`'s skills. This workflow keeps the **committed** copies (used by local runs, specs and reviewers) in step with what ships, or pins them to another ref when asked.
 
 ---
@@ -34,7 +36,7 @@ If the frameworks are missing, stop and ask. A ref other than `master` is a deli
 ## Limits
 
 - Your changes are the files under the bundled `skills/` folders in the table, nothing else. The `ai-config` templates' other files (`AGENTS.md`, instruction files, `index.ts`) stay as they are.
-- The bundled copy is an exact mirror of the source `skills/` folder. Content problems (broken links, bad frontmatter) are reported for the framework repository to fix, not edited here.
+- The bundled copy is an exact mirror of the source `skills/` folder, apart from the `SKILL.md.template` file name. Content problems (broken links, bad frontmatter) are reported for the framework repository to fix, not edited here.
 - Do not run `scripts/update-skills.ts` or `npm run build:update-skills`: they `git fetch` and `git checkout -B` inside the documentation submodules, which writes to git and moves submodule pointers. Use the script below, which reads from GitHub over HTTPS and runs no git commands.
 
 ---
@@ -49,8 +51,8 @@ node .agents/skills/igniteui-cli-ai-config-skills-refresh/scripts/sync-skills.mj
 ```
 
 - Resolves the ref to a commit, lists `skills/` through the GitHub tree API and compares each file's git blob hash with the bundled copy (CRLF in the working tree is ignored). Only changed or new files are downloaded.
-- Prints `+` added, `~` modified, `-` deleted per framework, with the source commit.
-- `!` lines are content issues in the result: a `SKILL.md` without frontmatter, `name` or `description`; a `name` that differs from its folder; relative Markdown links that point to a missing file or outside the `skills/` folder (they break once copied into a project).
+- Prints `+` added, `~` modified, `-` deleted per framework, with the source commit. These paths are the bundled file names (`SKILL.md.template`); a stray `SKILL.md` in the bundled copy is listed as deleted.
+- `!` lines are content issues in the result, with the upstream file name (`SKILL.md`): a `SKILL.md` without frontmatter, `name` or `description`; a `name` that differs from its folder; relative Markdown links that point to a missing file or outside the `skills/` folder (they break once copied into a project).
 - Without `--apply` nothing is written. `--apply` writes added and modified files, deletes removed ones and prunes empty folders.
 
 ---
@@ -79,7 +81,7 @@ Run the script again with `--apply` and the same arguments. Then run it once mor
    ```bash
    node <repo>/packages/cli/bin/execute.js ai-config --framework <fw> --agents claude --assistants none
    ```
-   It must report `<n> AI skill file(s) created or updated`, with `<n>` equal to the number of files in that framework's bundled `skills/` folder, and `.claude/skills/` must contain them. Delete the temporary directory afterwards.
+   It must report `<n> AI skill file(s) created or updated`, with `<n>` equal to the number of files in that framework's bundled `skills/` folder, and `.claude/skills/` must contain them, each skill with a `SKILL.md` and no `.template` file. Delete the temporary directory afterwards.
 
 The smoke test does not cover `ai-config` (hidden project), so it is not part of this workflow.
 
