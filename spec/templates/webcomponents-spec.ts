@@ -1,4 +1,4 @@
-import { AGENTS_TEMPLATE_FILE, AI_CONFIG_PROJECT_ID, AI_SKILLS_DIR_NAME, App, Framework, Template, Util } from "@igniteui/cli-core";
+import { AGENTS_TEMPLATE_FILE, AI_BUNDLED_SKILL_FILE, AI_CONFIG_PROJECT_ID, AI_SKILL_FILE, AI_SKILLS_DIR_NAME, App, Framework, Template, Util } from "@igniteui/cli-core";
 import path from "path";
 import * as fs from "fs";
 import { BaseIgcProject } from "../../packages/cli/templates/webcomponents/igc-ts/projects/_base";
@@ -102,6 +102,13 @@ describe("Web Components templates", () => {
 			expect(fs.existsSync(path.join(filesDir, AI_SKILLS_DIR_NAME)))
 				.withContext(`Missing ${AI_SKILLS_DIR_NAME}/ in ${filesDir}`)
 				.toBeTrue();
+		});
+
+		it("bundled skills must be stored as SKILL.md.template", () => {
+			const names = (fs.readdirSync(path.join(filesDir, AI_SKILLS_DIR_NAME), { recursive: true }) as string[])
+				.map(f => path.basename(f));
+			expect(names).not.toContain(AI_SKILL_FILE);
+			expect(names).toContain(AI_BUNDLED_SKILL_FILE);
 		});
 	});
 });
