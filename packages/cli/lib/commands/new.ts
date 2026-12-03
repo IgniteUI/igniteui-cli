@@ -3,7 +3,7 @@ import * as path from "path";
 import { PromptSession } from "./../PromptSession";
 import { NewCommandType, PositionalArgs } from "./types";
 import { ArgumentsCamelCase, Choices } from "yargs";
-import { configure } from "./ai-config";
+import { configure, configureSkills } from "./ai-config";
 
 // explicit typing because `type: "string"` will be inferred as `type: string` which yargs will not like
 const _framework: {
@@ -233,10 +233,13 @@ const command: NewCommandType = {
 			}
 		}
 
+		// the installed package ships the skills that match its version, so they are copied after the install
+		const skillsAfterInstall = !argv.skipInstall;
 		process.chdir(argv.name);
-		await configure(argv.framework!, {
+		const { agents } = await configure(argv.framework!, {
 			agents: argv.agents as (AIAgentTarget | "none")[],
-			assistants: argv.assistants as (AiCodingAssistant | "none")[]
+			assistants: argv.assistants as (AiCodingAssistant | "none")[],
+			skills: !skillsAfterInstall
 		});
 		process.chdir("..");
 
@@ -245,6 +248,9 @@ const command: NewCommandType = {
 		if (!argv.skipInstall) {
 			process.chdir(argv.name);
 			await PackageManager.installPackages();
+			if (agents.length) {
+				configureSkills(agents, argv.framework!);
+			}
 			process.chdir("..");
 		}
 

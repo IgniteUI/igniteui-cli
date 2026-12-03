@@ -1,0 +1,12 @@
+{
+  "repo": "https://github.com/IgniteUI/igniteui-react",
+  "ref": "refs/tags/19.11.0",
+  "commit": "1940386d6f5978a450bc8db5a6cdee9a3f42d2d3",
+  "skills": {
+    "igniteui-react-components": "69589c0a5a2dddfa87ef7851a270ff63432586bd",
+    "igniteui-react-customize-theme": "2311f0ec0c5146e246513e7b0d81de75cd9ad0e6",
+    "igniteui-react-generate-from-image-design": "4cb2258ac42a0a03691caf9823dfc0fa3895a123",
+    "igniteui-react-migrate-grid-lite-to-premium": "0f5b31bccf39cc392ccfe4febae145159d7e6c04",
+    "igniteui-react-optimize-bundle-size": "4c4330de2ad239b6c7bc219293d41f26beb4c663"
+  }
+}

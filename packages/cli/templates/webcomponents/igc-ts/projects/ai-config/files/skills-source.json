@@ -1,0 +1,15 @@
+{
+  "repo": "https://github.com/IgniteUI/igniteui-webcomponents",
+  "ref": "refs/tags/7.5.0",
+  "commit": "7b95c11db8ef869525b3b8d61dc8f1fbcaf2bd57",
+  "skills": {
+    "igniteui-wc-choose-components": "2050e0ed62e767f02e8efa8271df6a1c1711d6f5",
+    "igniteui-wc-customize-component-theme": "32bac1275c093f4056af7d7f9a8bb0c409e5b787",
+    "igniteui-wc-figma-to-app": "cb6b6b413488ea5bcfe8118f2c970774252517fe",
+    "igniteui-wc-generate-from-image-design": "72d26ce04c454448caa3efb01a04c8116259e43b",
+    "igniteui-wc-grids": "5d4ffef3f41f90d1017c8229039a04d9b8dcf6fe",
+    "igniteui-wc-integrate-with-framework": "0c388c106c2399093027dc333ba04dd6dd02e5e1",
+    "igniteui-wc-migrate-grid-lite-to-premium": "fe3e45e2f0c943c5672788e137aceba3cdc0fe85",
+    "igniteui-wc-optimize-bundle-size": "07b43e5cfe14224a3085b7f9147325b43fe80e4b"
+  }
+}

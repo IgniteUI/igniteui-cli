@@ -1,153 +1,66 @@
-# Data Display Components
+# Data Display & Action Components
 
-> **Part of the [`igniteui-blazor-components`](../SKILL.md) skill hub.**
-> For project setup and module registration - see [`setup.md`](./setup.md).
-
-## Contents
-
-- [Button & Button Group](#button--button-group)
-- [Icon & Icon Button](#icon--icon-button)
-- [Card](#card)
-- [Carousel](#carousel)
-- [List](#list)
-- [Avatar](#avatar)
-- [Badge](#badge)
-- [Chip](#chip)
-- [Circular Progress](#circular-progress)
-- [Linear Progress](#linear-progress)
-- [Dropdown](#dropdown)
-- [Tooltip](#tooltip)
-- [Ripple](#ripple)
-- [Key Rules](#key-rules)
-
----
-
-## Overview
-This reference gives high-level guidance on data display and action components, their key features, and common API members. For detailed documentation, call `get_doc` from `igniteui-cli`; use `search_api` and `get_api_reference` for Blazor API details.
+Module for every component below is `Igb<Name>Module`. `IgbButton` and `IgbIconButton` are separate modules; `IgbList`, `IgbListItem` and `IgbListHeader` each have their own; card sub-parts each have their own.
 
 ## Button & Button Group
 
-> **Docs:** [Button](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/inputs/button), [Button Group](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/inputs/button-group)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbButtonModule), typeof(IgbButtonGroupModule));
-```
-
 ```razor
-<!-- Button variants -->
-<IgbButton Variant="@ButtonVariant.Contained" @onclick="Save">Save</IgbButton>
-<IgbButton Variant="@ButtonVariant.Outlined" @onclick="Cancel">Cancel</IgbButton>
-<IgbButton Variant="@ButtonVariant.Flat">Flat</IgbButton>
+<IgbButton Variant="ButtonVariant.Contained" @onclick="Save">Save</IgbButton>
+<IgbButton Variant="ButtonVariant.Outlined" Disabled="true">Cancel</IgbButton>
+<IgbButton Variant="ButtonVariant.Flat" Href="/docs" Target="ButtonBaseTarget.Blank">Docs</IgbButton>
 
-<!-- Button Group (toggle buttons) -->
-<IgbButtonGroup Selection="ButtonGroupSelection.Single">
+<IgbButtonGroup Selection="ButtonGroupSelection.Single" Alignment="ContentOrientation.Horizontal">
     <IgbToggleButton Value="left">Left</IgbToggleButton>
     <IgbToggleButton Value="center" Selected="true">Center</IgbToggleButton>
     <IgbToggleButton Value="right">Right</IgbToggleButton>
 </IgbButtonGroup>
 ```
 
-Key attributes on `IgbButton`: `Variant` (`ButtonVariant.Contained` / `Outlined` / `Flat` / `Fab`), `Disabled`, `DisplayType` (`ButtonBaseType.Button` / `Submit` / `Reset`), `Href` (renders as `<a>`).
-
-Key attributes on `IgbButtonGroup`: `Selection` (`ButtonGroupSelection.Single` / `SingleRequired` / `Multiple`), `Alignment` (`ContentOrientation.Horizontal` / `ContentOrientation.Vertical`).
-
----
+`ButtonVariant`: `Contained | Outlined | Flat | Fab`. Setting `Href` renders an anchor and enables `Target`, `Rel`, `Download`. Click handling uses Blazor's `@onclick`. `IgbButtonGroup` raises `Select` / `Deselect` (`IgbComponentValueChangedEventArgs`).
 
 ## Icon & Icon Button
 
-> **Docs:** [Icon](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/layouts/icon), [Icon Button](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/inputs/icon-button)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbIconModule), typeof(IgbIconButtonModule));
-```
-
 ```razor
 <IgbIcon @ref="MyIcon" IconName="home" Collection="material" />
-<IgbIconButton @ref="MenuBtn" IconName="menu" Collection="material" Variant="@IconButtonVariant.Flat" />
+<IgbIconButton IconName="menu" Collection="material" Variant="IconButtonVariant.Flat" Mirrored="false" />
 
 @code {
-    IgbIcon MyIcon { get; set; }
-    IgbIconButton MenuBtn { get; set; }
+    IgbIcon MyIcon { get; set; } = default!;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender && MyIcon != null)
+        if (firstRender && MyIcon is not null)
         {
             await MyIcon.EnsureReady();
-            string svg = "<svg>...</svg>";
-            await MyIcon.RegisterIconFromTextAsync("home", svg, "material");
+            await MyIcon.RegisterIconFromTextAsync("home", "<svg>...</svg>", "material");
+            // or: await MyIcon.RegisterIconAsync("home", "/icons/home.svg", "material");
         }
     }
 }
 ```
 
-Key attributes: `IconName`, `Collection`, `Mirrored` (for RTL). Size is controlled via CSS `--ig-size: var(--ig-size-small | --ig-size-medium | --ig-size-large)`.
-
-> **AGENT INSTRUCTION - Icon Registration:** Icons are registered by name+collection. Registration must happen in `OnAfterRenderAsync(bool firstRender)` after calling `EnsureReady()`. Re-use the same collection name across the app for consistency.
-
----
+The parameter is **`IconName`**, not `Name` (`Name` is the framework element identity on every component). Icons are keyed by name + collection and must be registered before they render — always in `OnAfterRenderAsync(firstRender)` after `await EnsureReady()`. Reuse one collection name across the app.
 
 ## Card
 
-> **Docs:** [Card](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/layouts/card)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbCardModule));
-```
-
 ```razor
 <IgbCard style="width: 350px;">
-    <IgbCardMedia>
-        <img src="photo.jpg" alt="Card image" />
-    </IgbCardMedia>
+    <IgbCardMedia><img src="photo.jpg" alt="Card image" /></IgbCardMedia>
     <IgbCardHeader>
         <h3 slot="title">Jane Doe</h3>
         <span slot="subtitle">Photographer</span>
     </IgbCardHeader>
-    <IgbCardContent>
-        <p>A short description of Jane Doe.</p>
-    </IgbCardContent>
+    <IgbCardContent><p>A short description.</p></IgbCardContent>
     <IgbCardActions>
-        <IgbButton slot="start" Variant="@ButtonVariant.Flat">Like</IgbButton>
-        <IgbButton slot="start" Variant="@ButtonVariant.Flat">Share</IgbButton>
+        <IgbButton slot="start" Variant="ButtonVariant.Flat">Like</IgbButton>
+        <IgbButton slot="end" Variant="ButtonVariant.Contained">Buy Now</IgbButton>
     </IgbCardActions>
 </IgbCard>
 ```
 
-Sub-components: `IgbCardMedia`, `IgbCardHeader`, `IgbCardContent`, `IgbCardActions`. Slots on `IgbCardHeader`: `thumbnail`, `title`, `subtitle`.
-
----
-
-## Carousel
-
-> **Docs:** [Carousel](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/layouts/carousel)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbCarouselModule));
-```
-
-```razor
-<IgbCarousel>
-    <IgbCarouselSlide Active="true">
-        <img src="slide-1.jpg" alt="Slide 1" />
-    </IgbCarouselSlide>
-    <IgbCarouselSlide>
-        <img src="slide-2.jpg" alt="Slide 2" />
-    </IgbCarouselSlide>
-</IgbCarousel>
-```
-
-Use Carousel for image/content slides, banners, onboarding panels, or media galleries. Check the `carousel` MCP doc for current slide APIs, navigation controls, indicators, autoplay, animation, and CSS parts.
-
----
+`IgbCard` has no default width — always give it one.
 
 ## List
-
-> **Docs:** [List](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/grids/list)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbListModule), typeof(IgbListItemModule), typeof(IgbListHeaderModule));
-```
 
 ```razor
 <IgbList>
@@ -155,7 +68,7 @@ builder.Services.AddIgniteUIBlazor(typeof(IgbListModule), typeof(IgbListItemModu
     @foreach (var contact in Contacts)
     {
         <IgbListItem>
-            <IgbAvatar slot="start" Shape="@AvatarShape.Circle">@contact.Initials</IgbAvatar>
+            <IgbAvatar slot="start" Shape="AvatarShape.Circle" Initials="@contact.Initials" />
             <span slot="title">@contact.Name</span>
             <span slot="subtitle">@contact.Phone</span>
             <IgbIconButton slot="end" IconName="delete" Collection="material" />
@@ -164,187 +77,111 @@ builder.Services.AddIgniteUIBlazor(typeof(IgbListModule), typeof(IgbListItemModu
 </IgbList>
 ```
 
-Slots on `IgbListItem`: `start`, `end`, `title`, `subtitle`.
+`IgbListItem` slots: `start`, `title`, `subtitle`, `end`.
 
----
-
-## Avatar
-
-> **Docs:** [Avatar](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/layouts/avatar)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbAvatarModule));
-```
+## Avatar, Badge, Chip
 
 ```razor
-<!-- Image avatar -->
-<IgbAvatar Src="avatar.png" Alt="User photo" Shape="@AvatarShape.Circle" />
+<IgbAvatar Src="avatar.png" Alt="User photo" Shape="AvatarShape.Circle" />
+<IgbAvatar Shape="AvatarShape.Circle" Initials="AB" />
+<IgbAvatar Shape="AvatarShape.Square"><IgbIcon IconName="person" Collection="material" /></IgbAvatar>
 
-<!-- Initials avatar -->
-<IgbAvatar Shape="@AvatarShape.Circle">AB</IgbAvatar>
+<IgbBadge Variant="StyleVariant.Primary">5</IgbBadge>
+<IgbBadge Variant="StyleVariant.Danger" Shape="BadgeShape.Square" Dot="true" />
 
-<!-- Icon avatar -->
-<IgbAvatar Shape="@AvatarShape.Square">
-    <IgbIcon IconName="person" Collection="material" />
-</IgbAvatar>
-```
-
-Key attributes: `Src`, `Alt`, `Initials`, `Shape` (`AvatarShape.Circle` / `Square` / `Rounded`). Size is controlled via CSS `--ig-size: var(--ig-size-small | --ig-size-medium | --ig-size-large)`.
-
----
-
-## Badge
-
-> **Docs:** [Badge](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/inputs/badge)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbBadgeModule));
-```
-
-```razor
-<IgbBadge Variant="@BadgeVariant.Primary">5</IgbBadge>
-<IgbBadge Variant="@BadgeVariant.Danger" Shape="@BadgeShape.Dot" />
-```
-
-Key attributes: `Variant` (`BadgeVariant.Primary` / `Info` / `Success` / `Warning` / `Danger`), `Shape` (`BadgeShape.Rounded` / `Square` / `Dot`), `Outlined`.
-
----
-
-## Chip
-
-> **Docs:** [Chip](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/inputs/chip)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbChipModule));
-```
-
-```razor
-<IgbChip Selectable="true" Removable="true" Remove="OnChipRemoved">
+<IgbChip Selectable="true" Removable="true" Variant="StyleVariant.Info" Remove="OnChipRemoved">
     <IgbIcon slot="start" IconName="star" Collection="material" />
     Blazor
 </IgbChip>
+<IgbChip Outlined="true" Variant="StyleVariant.Primary">Outlined</IgbChip>
 
 @code {
-    void OnChipRemoved(IgbComponentBoolValueChangedEventArgs e) { /* handle removal */ }
+    void OnChipRemoved(IgbVoidEventArgs e) { }
 }
 ```
 
-Key attributes: `Selectable`, `Selected`, `Removable`, `Disabled`, `Variant` (`ChipVariant.Primary` / `Info` / `Success` / `Warning` / `Danger`).
+`AvatarShape`: `Circle | Rounded | Square` — use `Shape`, there is no `RoundShape`. `StyleVariant` (shared by badge and chip): `Primary | Info | Success | Warning | Danger`; a chip without `Variant` has no color variant. `IgbChip` also has `Outlined`, `Selected` / `SelectedChanged` and a `Select` event.
 
-Slots: `start`, `end` (prefix/suffix icons).
+## Progress
 
-Events: `Select`, `Remove`.
-
----
-
-## Circular Progress
-
-> **Docs:** [Circular Progress](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/inputs/circular-progress)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbCircularProgressModule));
-```
+`IgbCircularProgress` and `IgbLinearProgress` share `Value`, `Max`, `Variant` (`StyleVariant`), `Indeterminate`, `HideLabel`, `LabelFormat`, `AnimationDuration`.
 
 ```razor
-<!-- Determinate -->
-<IgbCircularProgress Value="65" Max="100">
-    <span slot="default">65%</span>
-</IgbCircularProgress>
-
-<!-- Indeterminate (spinner) -->
+<IgbCircularProgress Value="65" Max="100"><span slot="default">65%</span></IgbCircularProgress>
 <IgbCircularProgress Indeterminate="true" />
+<IgbLinearProgress Value="42" Max="100" Striped="true" LabelAlign="LinearProgressLabelAlign.End" />
 ```
 
-Key attributes: `Value`, `Max`, `Indeterminate`, `AnimationDuration`, `Variant` (`ProgressBaseVariant.Primary` / `Info` / `Success` / `Warning` / `Danger`).
-
----
-
-## Linear Progress
-
-> **Docs:** [Linear Progress](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/inputs/linear-progress)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbLinearProgressModule));
-```
-
-```razor
-<IgbLinearProgress Value="42" Max="100" Striped="true" />
-<IgbLinearProgress Indeterminate="true" />
-```
-
-Key attributes: `Value`, `Max`, `Indeterminate`, `Striped`, `Variant`, `LabelAlign` (`LinearProgressLabelAlign.TopStart` / `Top` / `TopEnd` / `BottomStart` / `Bottom` / `BottomEnd`).
-
----
+Use these for progress, not for data visualization — a static colored ring with a centered value is a donut chart.
 
 ## Dropdown
 
-> **Docs:** [Dropdown](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/inputs/dropdown)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbDropdownModule));
-```
-
 ```razor
-<div>
-    <IgbDropdown>
-        <IgbButton slot="target">Options</IgbButton>
-        <IgbDropdownHeader>Actions</IgbDropdownHeader>
-        <IgbDropdownItem Value="edit">Edit</IgbDropdownItem>
-        <IgbDropdownItem Value="delete">Delete</IgbDropdownItem>
-        <IgbDropdownItem Value="disabled" Disabled="true">Archive</IgbDropdownItem>
-    </IgbDropdown>
-</div>
-
+<IgbDropdown Placement="PopoverPlacement.BottomStart" SameWidth="false">
+    <IgbButton slot="target">Options</IgbButton>
+    <IgbDropdownHeader>Actions</IgbDropdownHeader>
+    <IgbDropdownItem Value="edit">Edit</IgbDropdownItem>
+    <IgbDropdownItem Value="delete">Delete</IgbDropdownItem>
+    <IgbDropdownItem Value="archive" Disabled="true">Archive</IgbDropdownItem>
+</IgbDropdown>
 ```
 
-Key attributes on `IgbDropdown`: `Placement` (`PopoverPlacement.*`), `Flip`, `Distance`, `SameWidth`, `KeepOpenOnOutsideClick`, `KeepOpenOnSelect`. Key attributes on `IgbDropdownItem`: `Value`, `Selected`, `Disabled`. Events on `IgbDropdown`: `Opening`, `Opened`, `Closing`, `Closed`, `Change`.
-
----
+The trigger goes in `slot="target"`. `IgbDropdownGroup` groups items; `Placement`, `Flip`, `Distance`, `ScrollStrategy`, `SameWidth` control positioning; `ShowAsync()` / `HideAsync()` / `ToggleAsync()` drive it from code. For a form field that selects a value, use `IgbSelect` instead.
 
 ## Tooltip
 
-> **Docs:** [Tooltip](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/inputs/tooltip)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbTooltipModule));
-```
-
 ```razor
 <IgbButton id="hover-button">Hover me</IgbButton>
-<IgbTooltip Anchor="hover-button" Placement="@PopoverPlacement.Top">
+<IgbTooltip Anchor="hover-button" Placement="PopoverPlacement.Top" ShowDelay="200" WithArrow="true">
     This is a tooltip
 </IgbTooltip>
 ```
 
-Key attributes: `Anchor` (target element ID string), `Placement` (`PopoverPlacement.Top` / `Bottom` / `Left` / `Right` and start/end variants), `ShowDelay`, `HideDelay`, `ShowTriggers`, `HideTriggers`, `Sticky`, `WithArrow`, `Open`.
+`Anchor` is the **id string** of the target element. `Message` sets plain text without child content; `ShowTriggers` / `HideTriggers` override the default hover/focus behavior; `Sticky` keeps it open until dismissed.
 
----
-
-## Ripple
-
-> **Docs:** [Ripple](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/inputs/ripple)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbRippleModule));
-```
-
-Attach to any element with the `igcRipple` attribute or nest `IgbRipple` inside a container:
+## QR Code
 
 ```razor
-<div style="position: relative; padding: 16px; cursor: pointer;">
-    Click me
-    <IgbRipple />
-</div>
+<IgbQrCode Value="https://www.infragistics.com" Size="192" />
+
+<IgbQrCode Value="https://www.infragistics.com" Size="256"
+           ErrorLevel="QrErrorCorrectionLevel.Quartile"
+           DotStyle="QrDotStyle.Rounded" SquareStyle="QrCornerSquareStyle.Rounded"
+           LogoSrc="images/logo.svg" LogoSize="0.6" />
 ```
 
-CSS part: `base`. Customize color via `--color` CSS custom property.
+Renders the `Value` string (URL, text, any payload) as a scannable SVG. `Version` (1-40) is chosen automatically when unset; `ErrorLevel` (`Low | Medium | Quartile | High`) is `null` by default, which leaves the web component's default level, and should be raised explicitly when a larger logo needs more error correction. `Size` is the rendered pixel size and `Margin` the quiet zone in modules; `LogoSrc`, `LogoSize` and `LogoMargin` place a centered logo. Color it with the `--ig-qr-code-background`, `--ig-qr-code-dark-color`, `--ig-qr-code-corner-square-color` and `--ig-qr-code-corner-dot-color` custom properties.
 
----
+`ToImageAsync(IgbQrCodeExportOptions)` exports the code as an image file (`Format`: `Svg | Png | Jpeg | Webp`, default `Png`; `Scale` multiplies `Size`; `FileName` defaults to `qr-code`). The exported file stays on the client and is always handed to the user through the browser save dialog — there is no way to read the file bytes back into .NET. The export fails when the component has no `Value`.
 
-## Key Rules
+```razor
+<IgbQrCode @ref="Qr" Value="https://www.infragistics.com" Size="192" />
+<IgbButton @onclick='() => Qr!.ToImageAsync(new IgbQrCodeExportOptions { Format = QrCodeExportFormat.Png, Scale = 2 })'>Download</IgbButton>
 
-1. **Register each module explicitly.** `IgbButtonModule` and `IgbIconButtonModule` are separate modules.
-2. **Icons must be registered before they display.** Use `EnsureReady()` + `RegisterIconFromTextAsync()` in `OnAfterRenderAsync(bool firstRender)`.
-3. **`IgbCard` does not set a default width.** Always set a width via inline style or CSS class.
-4. **Prefer the Dropdown `target` slot for the trigger.** For an external trigger, follow the current `dropdown` MCP doc and call `Show()`, `Hide()`, or `Toggle()` on the dropdown reference.
-5. **`IgbTooltip.Anchor` uses the target element ID string in the documented Blazor pattern.** Give the target an `id` and pass that same value to `Anchor`.
+@code { IgbQrCode? Qr; }
+```
+
+## Ripple, Highlight, Chat
+
+```razor
+<div style="position: relative; padding: 16px;">Click me<IgbRipple /></div>
+
+<IgbHighlight SearchText="@query" CaseSensitive="false">@text</IgbHighlight>
+
+<IgbChat Options="ChatOptions" DraftMessage="Draft" MessageCreated="OnMessageCreated" />
+```
+
+- `IgbRipple` needs a `position: relative` parent; customize with the `--color` custom property.
+- `IgbHighlight` marks occurrences of `SearchText` inside its content.
+- `IgbChat` is a full chat surface configured through `IgbChatOptions` (messages, suggestions, renderers) with `MessageCreated`, `MessageReact`, `AttachmentClick`, `TypingChange`, `InputFocus`, `InputBlur`. Read its doc before building against it — the options object is large.
+
+## Carousel
+
+```razor
+<IgbCarousel Interval="5000" DisableLoop="false" HideIndicators="false" Vertical="false">
+    <IgbCarouselSlide Active="true"><img src="slide-1.jpg" alt="Slide 1" /></IgbCarouselSlide>
+    <IgbCarouselSlide><img src="slide-2.jpg" alt="Slide 2" /></IgbCarouselSlide>
+</IgbCarousel>
+```
+
+`Interval` enables autoplay, `AnimationType` picks the transition, `HideNavigation` / `HideIndicators` strip the chrome, `IndicatorsOrientation` and `MaximumIndicatorsCount` tune the indicator strip.

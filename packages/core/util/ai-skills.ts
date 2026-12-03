@@ -4,6 +4,10 @@ import { FS_TOKEN, IFileSystem } from "../types/FileSystem";
 import { NPM_ANGULAR, NPM_REACT, NPM_WEBCOMPONENTS, resolvePackage, UPGRADEABLE_PACKAGES } from "../update/package-resolve";
 import { App } from "./App";
 import { FsFileSystem } from "./FileSystem";
+import {
+	GH_SKILLS_REPO_PATH, type GitHubSkillsSource, gitTreeSha, injectGitHubMetadata, isManagedByGhSkill,
+	readBundledGitHubSource, resolvePackageGitHubSource
+} from "./gh-skill-metadata";
 import { TEMPLATE_MANAGER } from "./GlobalConstants";
 
 
@@ -50,6 +54,13 @@ export function getSkillsDir(target: AIAgentTarget): string {
 	return AI_AGENT_SKILLS_DIRS[target];
 }
 
+const GH_SKILL_PROJECT_DIRS = [".agents/skills", ".claude/skills", ".junie/skills"];
+
+/** Whether a plain `gh skill list` / `gh skill update` in the project finds the agent's skills directory */
+export function isScannedByGhSkill(target: AIAgentTarget): boolean {
+	return GH_SKILL_PROJECT_DIRS.includes(AI_AGENT_SKILLS_DIRS[target]);
+}
+
 /**
  * Returns the agent-specific instruction file path for the given AI agent target.
  */
@@ -70,13 +81,25 @@ export interface AISkillsCopyResult {
 	failed: number;
 	details: AIFileActionDetail[];
 	sources: SkillsSource[];
+	/** Skill folders left as they are because `gh skill` installed or updated them. Their files count as found, not as skipped. */
+	managedExternally?: string[];
+	/** Skill folders that `gh skill` installed or updated and that were replaced with the installed package's skills */
+	replacedExternally?: string[];
+	/** SKILL.md files of a tracked source that were copied without `gh skill` metadata */
+	untracked?: string[];
+	/** Skipped files that belong to a skill folder, as opposed to files next to the skill folders */
+	skippedInSkills?: number;
 }
 
 export type SkillsSourceType = "package" | "bundled";
 
-export type SkillsSource =
+export type SkillsSource = (
 	| { type: "package"; packageName: string; packageVersion: string; path: string }
-	| { type: "bundled"; path: string };
+	| { type: "bundled"; path: string }
+) & {
+	/** Set when the skills are written with the metadata `gh skill` tracks them by */
+	github?: GitHubSkillsSource;
+};
 
 export const AGENTS_TEMPLATE_FILE = "AGENTS.md";
 export const AI_CONFIG_PROJECT_ID = "ai-config";
@@ -149,7 +172,10 @@ function resolveSkillsRoots(framework: string): SkillsSource[] {
  * @param agents – list of AI agent targets to copy skills for
  */
 export function copyAISkillsToProject(agents: AIAgentTarget[], framework: string): AISkillsCopyResult {
-	const result: AISkillsCopyResult = { found: 0, skipped: 0, failed: 0, details: [], sources: [] };
+	const result: AISkillsCopyResult = {
+		found: 0, skipped: 0, failed: 0, details: [], sources: [], managedExternally: [], replacedExternally: [], untracked: [],
+		skippedInSkills: 0
+	};
 	// Destination writes respect the App FS (which may be virtual):
 	const destFs = App.container.get<IFileSystem>(FS_TOKEN);
 	// Bundled skills are template files outside the project, read from the physical FS:
@@ -163,39 +189,101 @@ export function copyAISkillsToProject(agents: AIAgentTarget[], framework: string
 	result.sources = skillsSources;
 	const multiRoot = skillsSources.length > 1;
 
-	for (const agent of agents) {
-		const outputDir = getSkillsDir(agent);
+	for (const source of skillsSources) {
+		// package skills are read through the App FS that found them, whose root may not be the cwd
+		const srcFs = source.type === "package" ? destFs : physicalFs;
+		const skillsRoot = source.path;
+		const pkgDirName = multiRoot ? path.basename(path.dirname(skillsRoot)) : "";
+		const files = srcFs.glob(skillsRoot, "**/*").map(p => {
+			// Strip the leading '/' of tree-rooted paths (NgTreeFileSystem) so both sides resolve against
+			// the same base; native path.relative is case-insensitive on Windows, where glob upper-cases the drive letter
+			let rel = path.relative(skillsRoot.replace(/^\//, ""), p.replace(/^\//, "")).replace(/\\/g, "/");
+			if (source.type === "bundled" && path.posix.basename(rel) === AI_BUNDLED_SKILL_FILE) {
+				rel = rel.slice(0, -AI_BUNDLED_SKILL_FILE.length) + AI_SKILL_FILE;
+			}
+			return { src: p, rel };
+		});
 
-		for (const source of skillsSources) {
-			// package skills are read through the App FS that found them, whose root may not be the cwd
-			const srcFs = source.type === "package" ? destFs : physicalFs;
-			const skillsRoot = source.path;
-			const rawPaths = srcFs.glob(skillsRoot, "**/*");
-			const pkgDirName = multiRoot ? path.basename(path.dirname(skillsRoot)) : "";
+		const github = source.type === "package"
+			? resolvePackageGitHubSource(source.packageName, source.packageVersion)
+			: readBundledGitHubSource(physicalFs, skillsRoot);
+		if (github) {
+			source.github = github;
+		}
 
-			for (const p of rawPaths) {
-				result.found++;
-				// Strip the leading '/' of tree-rooted paths (NgTreeFileSystem) so both sides resolve against
-				// the same base; native path.relative is case-insensitive on Windows, where glob upper-cases the drive letter
-				let rel = path.relative(skillsRoot.replace(/^\//, ""), p.replace(/^\//, "")).replace(/\\/g, "/");
-				if (source.type === "bundled" && path.posix.basename(rel) === AI_BUNDLED_SKILL_FILE) {
-					rel = rel.slice(0, -AI_BUNDLED_SKILL_FILE.length) + AI_SKILL_FILE;
+		const contents = new Map<string, string>();
+		for (const file of files) {
+			let content = srcFs.readFile(file.src);
+			const [skillDir, fileName, ...deeper] = file.rel.split("/");
+			if (github && fileName === AI_SKILL_FILE && !deeper.length) {
+				const treeSha = github.treeShas?.[skillDir] ?? (source.type === "package"
+					? gitTreeSha(srcFs, `${skillsRoot}/${skillDir}`)
+					: null);
+				const tracked = treeSha && injectGitHubMetadata(content, {
+					repo: github.repo,
+					path: `${GH_SKILLS_REPO_PATH}/${skillDir}`,
+					ref: github.ref,
+					treeSha,
+					pinned: github.pinned,
+					// package skills too: a later run that falls back to the bundled skills must replace them
+					managedByCli: true
+				});
+				if (tracked) {
+					content = tracked;
+				} else {
+					result.untracked!.push(file.rel);
 				}
-				const dest = multiRoot
-					? `${outputDir}/${pkgDirName}/${rel}`
-					: `${outputDir}/${rel}`;
+			}
+			contents.set(file.rel, content);
+		}
 
-				const newContent = srcFs.readFile(p);
+		for (const agent of agents) {
+			const outputDir = multiRoot ? `${getSkillsDir(agent)}/${pkgDirName}` : getSkillsDir(agent);
+			const managed = new Map<string, boolean>();
+			/** Whether the skill folder in the project is one that `gh skill` installed or updated */
+			const isManagedExternally = (skillDir: string): boolean => {
+				if (!managed.has(skillDir)) {
+					const skillFile = `${outputDir}/${skillDir}/${AI_SKILL_FILE}`;
+					let external = false;
+					try {
+						external = destFs.fileExists(skillFile) && isManagedByGhSkill(destFs.readFile(skillFile));
+					} catch { /* unreadable: treat as the CLI's own */ }
+					managed.set(skillDir, external);
+					if (external && source.type === "bundled") {
+						result.managedExternally!.push(`${outputDir}/${skillDir}`);
+					}
+				}
+				return managed.get(skillDir)!;
+			};
+
+			for (const file of files) {
+				result.found++;
+				const dest = `${outputDir}/${file.rel}`;
+				const separator = file.rel.indexOf("/");
+				const skillDir = separator > 0 ? file.rel.slice(0, separator) : null;
+				const external = skillDir !== null && isManagedExternally(skillDir);
+				// bundled skills leave such a folder as it is; a package is the version the project uses, so its skills replace it
+				if (external && source.type === "bundled") {
+					continue;
+				}
+
+				const newContent = contents.get(file.rel)!;
 				try {
 					if (destFs.fileExists(dest)) {
 						const existingContent = destFs.readFile(dest);
 						if (existingContent === newContent) {
 							result.skipped++;
+							if (separator > 0) {
+								result.skippedInSkills!++;
+							}
 							result.details.push({ path: dest, action: "skipped" });
 							continue;
 						}
 						destFs.writeFile(dest, newContent);
 						result.details.push({ path: dest, action: "updated" });
+						if (external && file.rel === `${skillDir}/${AI_SKILL_FILE}`) {
+							result.replacedExternally!.push(`${outputDir}/${skillDir}`);
+						}
 					} else {
 						destFs.writeFile(dest, newContent);
 						result.details.push({ path: dest, action: "created" });

@@ -1,12 +1,13 @@
 ---
+license: MIT
 name: igniteui-wc-optimize-bundle-size
-description: Optimize application bundle size by importing only necessary components and using tree-shaking effectively
+description: "Reduce the application bundle size with Ignite UI Web Components. Register only the necessary components with named imports from the package root and defineComponents, not defineAllComponents. Lazy-load large components, bundle one theme, and use bundle analysis to verify tree-shaking. WHEN TO USE: the user reports a large bundle or a slow load, asks how to import components one at a time, wants to ship only one of the four themes, wants to lazy-load grids, charts, or dock manager, or needs to audit Ignite UI imports in Vite/webpack/Rollup builds. WHEN NOT TO USE: initial package installation or framework configuration (use integrate-with-framework), choosing components (use choose-components), theming (use customize-component-theme), or general performance problems that are not related to bundle size, such as runtime rendering or data virtualization."
 user-invocable: true
 ---
 
 # Optimize Bundle Size
 
-This skill helps users minimize their application's bundle size when using Ignite UI Web Components by importing only the components they need and following best practices for tree-shaking.
+Use this skill to reduce the bundle size of an application that uses Ignite UI Web Components. Import only the necessary components. Follow the best practices for tree-shaking.
 
 ## Example Usage
 
@@ -18,23 +19,24 @@ This skill helps users minimize their application's bundle size when using Ignit
 
 ## Related Skills
 
-- [igniteui-wc-integrate-with-framework](../igniteui-wc-integrate-with-framework/SKILL.md) - Proper integration setup
+- [igniteui-wc-integrate-with-framework](../igniteui-wc-integrate-with-framework/SKILL.md) - Correct integration setup
 - [igniteui-wc-customize-component-theme](../igniteui-wc-customize-component-theme/SKILL.md) - Theming after optimization
 
 ## When to Use
 
-- User's bundle size is too large
-- User wants to optimize for production
-- User is importing more components than needed
-- User asks about tree-shaking or optimization
-- User wants to improve load times
+- The user's bundle size is too large
+- The user wants to optimize the app for production
+- The user imports more components than necessary
+- The user asks about tree-shaking or optimization
+- The user wants faster load times
 
 ## Key Principles
 
-1. **Import only what you use** - Don't use `defineAllComponents()`
-2. **Use named imports** - Enable tree-shaking
-3. **Analyze your bundle** - Identify what's being included
-4. **Lazy load when possible** - Load components on demand
+1. **Import only what you use** - Do not use `defineAllComponents()`
+2. **Use named imports** - Named imports enable tree-shaking
+3. **Analyze your bundle** - Identify what the bundle includes
+4. **Lazy load when possible** - Load components only when the app needs them
+5. **Bundle one theme** - Set an `igc-theme-<name>` condition if the app uses only one theme
 
 ## Import Strategies
 
@@ -47,7 +49,7 @@ import { defineAllComponents } from 'igniteui-webcomponents';
 defineAllComponents();
 ```
 
-**Impact:** Includes all 60+ components whether you use them or not.
+**Impact:** The bundle includes all 60+ components, also the components that you do not use.
 
 ### ✅ Good: Import Specific Components
 
@@ -63,11 +65,11 @@ import {
 defineComponents(IgcButtonComponent, IgcInputComponent, IgcCardComponent);
 ```
 
-**Impact:** Bundle includes only 3 components and their dependencies.
+**Impact:** The bundle includes only 3 components and their dependencies.
 
 ## React Applications
 
-If you're using React, consider using the **`igniteui-react`** package instead of `igniteui-webcomponents`. It provides the same components with React-friendly wrappers and typically results in better tree-shaking:
+If you use React, you can use the **`igniteui-react`** package. It wraps the same components for React and depends on `igniteui-webcomponents`:
 
 ```bash
 npm install igniteui-react
@@ -76,7 +78,7 @@ npm install igniteui-react
 ```tsx
 import { IgrButton, IgrInput, IgrCard } from 'igniteui-react';
 
-// No need to call defineComponents - components register automatically
+// No defineComponents call - each imported Igr component registers its element
 function MyComponent() {
   return (
     <div>
@@ -88,101 +90,30 @@ function MyComponent() {
 }
 ```
 
-**Benefits for bundle size:**
-- Automatic tree-shaking (only imported components are included)
-- No need for component registration overhead
-- Better integration with React build tools
+**Bundle size:** the same rules apply as for `igniteui-webcomponents`. The bundle includes only the `Igr` components that you import and their dependencies. Each imported component registers its custom element when its module loads, so you do not call `defineComponents`.
 
 For more details, see the [igniteui-wc-integrate-with-framework](../igniteui-wc-integrate-with-framework/SKILL.md) skill.
 
 ## Analyzing Your Bundle
 
-### Using Webpack Bundle Analyzer
+Use a bundle analyzer to identify the contents of the bundle before and after optimization.
 
-**Installation:**
-
-```bash
-npm install --save-dev webpack-bundle-analyzer
-```
-
-**Configuration (`webpack.config.js`):**
-
-```javascript
-const { BundleAnalyzerPlugin } = require('webpack-bundle-analyzer');
-
-module.exports = {
-  plugins: [
-    new BundleAnalyzerPlugin({
-      analyzerMode: 'static',
-      openAnalyzer: false,
-      reportFilename: 'bundle-report.html'
-    })
-  ]
-};
-```
-
-**Run analysis:**
-
-```bash
-npm run build
-# Open bundle-report.html to see what's included
-```
-
-### Using Vite Bundle Analyzer
-
-**Installation:**
-
+**Vite projects** — [rollup-plugin-visualizer](https://www.npmjs.com/package/rollup-plugin-visualizer):
 ```bash
 npm install --save-dev rollup-plugin-visualizer
 ```
+Add `visualizer()` to the Vite `plugins` array. Then run `npm run build`. The plugin opens a treemap in the browser.
 
-**Configuration (`vite.config.ts`):**
-
-```typescript
-import { defineConfig } from 'vite';
-import { visualizer } from 'rollup-plugin-visualizer';
-
-export default defineConfig({
-  plugins: [
-    visualizer({
-      open: true,
-      gzipSize: true,
-      brotliSize: true,
-    })
-  ]
-});
-```
-
-**Run analysis:**
-
+**Webpack projects** — [webpack-bundle-analyzer](https://www.npmjs.com/package/webpack-bundle-analyzer):
 ```bash
-npm run build
-# Opens stats.html automatically
+npm install --save-dev webpack-bundle-analyzer
 ```
+Add `BundleAnalyzerPlugin` to the plugins in `webpack.config.js`. Then run `npm run build`.
 
-### Using source-map-explorer
-
-**Installation:**
-
+**Framework-agnostic** — [source-map-explorer](https://www.npmjs.com/package/source-map-explorer):
 ```bash
 npm install --save-dev source-map-explorer
-```
-
-**Package.json:**
-
-```json
-{
-  "scripts": {
-    "analyze": "source-map-explorer 'dist/**/*.js'"
-  }
-}
-```
-
-**Run:**
-
-```bash
-npm run build
-npm run analyze
+# Then: source-map-explorer 'dist/**/*.js'
 ```
 
 ## Audit Your Component Usage
@@ -201,7 +132,7 @@ grep -roh "igc-[a-z-]*" src/ | sort | uniq
 
 ### 2. Compare with Your Imports
 
-Check what you're importing vs what you're using:
+Compare the components that you import with the components that you use:
 
 ```typescript
 // Find in your code
@@ -217,7 +148,7 @@ import {
 
 ### 3. Remove Unused Imports
 
-Remove components you're not using:
+Remove the components that you do not use:
 
 ```typescript
 // Before: 5 components imported
@@ -251,7 +182,7 @@ defineComponents(IgcButtonComponent, IgcInputComponent, IgcCardComponent);
 
 ## Lazy Loading Components
 
-Load components only when needed to reduce initial bundle size.
+To make the initial bundle smaller, load components only when the app needs them.
 
 ### Vanilla JavaScript / TypeScript
 
@@ -272,13 +203,27 @@ async function showDialog() {
 
 ### React (using igniteui-react)
 
-```tsx
-import React, { lazy, Suspense, useState } from 'react';
+Put the lazy-loaded component in its own module, and import `IgrDialog` there with a static named import. Then the bundler can tree-shake `igniteui-react` in the new chunk.
 
-// Lazy load the dialog component
-const IgrDialog = lazy(() =>
-  import('igniteui-react').then(module => ({ default: module.IgrDialog }))
-);
+```tsx
+// DialogContent.tsx
+import { IgrDialog } from 'igniteui-react';
+
+export default function DialogContent() {
+  return (
+    <IgrDialog open>
+      <h2>Dialog Content</h2>
+    </IgrDialog>
+  );
+}
+```
+
+```tsx
+// MyComponent.tsx
+import { lazy, Suspense, useState } from 'react';
+
+// Loads DialogContent.tsx and IgrDialog on the first render
+const DialogContent = lazy(() => import('./DialogContent'));
 
 function MyComponent() {
   const [showDialog, setShowDialog] = useState(false);
@@ -288,9 +233,7 @@ function MyComponent() {
       <button onClick={() => setShowDialog(true)}>Open Dialog</button>
       {showDialog && (
         <Suspense fallback={<div>Loading...</div>}>
-          <IgrDialog open>
-            <h2>Dialog Content</h2>
-          </IgrDialog>
+          <DialogContent />
         </Suspense>
       )}
     </>
@@ -381,35 +324,14 @@ export class MyComponent {
 
 ## Route-Based Code Splitting
 
-Load components only for specific routes.
+Load Ignite UI components only for the routes that need them. To do this, put the component imports, and the `defineComponents(...)` calls where the framework needs them, in the lazy-loaded route module.
 
-### React Router
+### React (using React.lazy)
 
-```tsx
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import { lazy, Suspense } from 'react';
-
-// Lazy load route components
-const HomePage = lazy(() => import('./pages/Home'));
-const DashboardPage = lazy(() => import('./pages/Dashboard'));
-
-function App() {
-  return (
-    <BrowserRouter>
-      <Suspense fallback={<div>Loading...</div>}>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/dashboard" element={<DashboardPage />} />
-        </Routes>
-      </Suspense>
-    </BrowserRouter>
-  );
-}
-```
-
-**In route component (`pages/Dashboard.tsx`):**
+Put the component imports at the top of each page module. `igniteui-react` components register themselves, so the page module does not call `defineComponents`. React `lazy()` + `Suspense` does the async split:
 
 ```tsx
+// pages/Dashboard.tsx
 import { IgrCard, IgrButton } from 'igniteui-react';
 
 function Dashboard() {
@@ -424,30 +346,11 @@ function Dashboard() {
 }
 ```
 
-### Vue Router
+To put `pages/Dashboard` in a separate chunk, refer to the lazy-loading documentation of your router (React Router, TanStack Router, etc.).
 
-```typescript
-// router/index.ts
-import { createRouter, createWebHistory } from 'vue-router';
+### Vue 3
 
-const routes = [
-  {
-    path: '/',
-    component: () => import('../views/Home.vue') // Lazy load
-  },
-  {
-    path: '/dashboard',
-    component: () => import('../views/Dashboard.vue') // Lazy load
-  }
-];
-
-export default createRouter({
-  history: createWebHistory(),
-  routes
-});
-```
-
-**In route component (`views/Dashboard.vue`):**
+Use `onMounted` to register components only when the route mounts:
 
 ```vue
 <script setup lang="ts">
@@ -461,120 +364,63 @@ onMounted(async () => {
 </script>
 ```
 
+Refer to the Vue Router documentation for the `() => import('./views/Dashboard.vue')` lazy-route syntax.
+
 ### Angular
 
-```typescript
-// app-routing.module.ts
-import { NgModule } from '@angular/core';
-import { RouterModule, Routes } from '@angular/router';
-
-const routes: Routes = [
-  {
-    path: 'dashboard',
-    loadChildren: () => import('./dashboard/dashboard.module').then(m => m.DashboardModule)
-  }
-];
-
-@NgModule({
-  imports: [RouterModule.forRoot(routes)],
-  exports: [RouterModule]
-})
-export class AppRoutingModule {}
-```
+Put `defineComponents(...)` in the module or component of the route. Then only that lazy chunk includes it. Refer to the Angular Router documentation for `loadChildren` / `loadComponent` lazy loading.
 
 ## Build Configuration Optimizations
 
-### Vite Configuration
+Make sure that your build tool runs in production mode with minification enabled. For Vite, `vite build` does this by default. For Webpack, set `mode: 'production'`.
+
+To reduce chunk-size warnings from Ignite UI components, increase the `chunkSizeWarningLimit` in Vite. In Webpack, configure `splitChunks` to put the `igniteui-*` packages in a named vendor chunk. For the exact configuration options, refer to the documentation of your build tool.
+
+## Bundle Only One Theme
+
+Each component ships the styles of all four themes (Material, Bootstrap, Indigo and Fluent) and applies the active one. If the app uses only one theme, set the `igc-theme-<name>` condition in the bundler. The bundle then contains only the component styles of that theme, light and dark, and is approximately 15–17% smaller after gzip.
+
+For example, in Vite:
 
 ```typescript
 // vite.config.ts
-import { defineConfig } from 'vite';
+import { defaultClientConditions, defineConfig } from 'vite';
 
 export default defineConfig({
-  build: {
-    // Enable minification
-    minify: 'terser',
-    terserOptions: {
-      compress: {
-        drop_console: true, // Remove console.logs
-        drop_debugger: true
-      }
-    },
-
-    // Optimize chunk splitting
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          // Separate vendor chunks
-          'vendor': ['igniteui-webcomponents'],
-        }
-      }
-    },
-
-    // Set chunk size warning limit
-    chunkSizeWarningLimit: 600,
-  },
-
-  // Optimize deps
-  optimizeDeps: {
-    include: ['igniteui-webcomponents']
-  }
+  resolve: { conditions: ['igc-theme-bootstrap', ...defaultClientConditions] },
 });
 ```
 
-### Webpack Configuration
+| Tool | Setting |
+|---|---|
+| Vite | `resolve: { conditions: ['igc-theme-bootstrap', ...defaultClientConditions] }`, with `defaultClientConditions` imported from `vite`. For SSR, also set `ssr.resolve.conditions` with `defaultServerConditions`. |
+| webpack | `resolve: { conditionNames: ['igc-theme-bootstrap', '...'] }` |
+| esbuild | `conditions: ['igc-theme-bootstrap']` |
+| Rollup | `nodeResolve({ exportConditions: ['igc-theme-bootstrap'] })` |
+| Node.js (SSR) | `node --conditions=igc-theme-bootstrap server.js` |
 
-```javascript
-// webpack.config.js
-module.exports = {
-  optimization: {
-    splitChunks: {
-      chunks: 'all',
-      cacheGroups: {
-        vendor: {
-          test: /[\\/]node_modules[\\/]/,
-          name: 'vendors',
-          priority: 10,
-        },
-        igniteui: {
-          test: /[\\/]node_modules[\\/]igniteui-webcomponents[\\/]/,
-          name: 'igniteui',
-          priority: 20,
-        }
-      }
-    },
-    minimize: true,
-  },
-
-  // Tree shaking
-  mode: 'production',
-};
-```
+- The conditions are `igc-theme-material`, `igc-theme-bootstrap`, `igc-theme-indigo` and `igc-theme-fluent`. Set only one.
+- Use the condition only if the app does not call `configureTheme()` with another theme. A theme that is not in the bundle gives only the structural styles.
+- The app still loads the global theme CSS, for example `igniteui-webcomponents/themes/light/bootstrap.css`.
+- `igniteui-react` uses `igniteui-webcomponents`, so the same condition applies.
 
 ## Size Comparison
 
-Here's what you can expect in terms of bundle size:
+The actual sizes depend mostly on the components that you import. Grid and chart components are much larger than UI components. Use your bundle analyzer to measure the real effect in your project. Do not rely on generic estimates.
 
-| Import Strategy | Approximate Size (gzipped) | Components Included |
-|----------------|---------------------------|---------------------|
-| `defineAllComponents()` | ~500KB+ | All 60+ components |
-| 10 components via `defineComponents()` | ~150-200KB | 10 components + deps |
-| 5 components via `defineComponents()` | ~100-150KB | 5 components + deps |
-| 3 components via `defineComponents()` | ~80-120KB | 3 components + deps |
-| 1 component via `defineComponents()` | ~50-80KB | 1 component + deps |
-
-**Note:** Sizes vary based on which components you import (some have more dependencies than others).
+The key rule: import a subset of components with `defineComponents()`, not all components with `defineAllComponents()`. The bundle then decreases by the size of each component that you do not include. It also decreases by the size of all exclusive dependencies of these components.
 
 ## Best Practices Checklist
 
-- [ ] **Never use `defineAllComponents()`** unless you truly need every component
-- [ ] **Use `defineComponents()` with specific components** you need
-- [ ] **Audit your imports regularly** - remove unused components
+- [ ] **Do not use `defineAllComponents()`** if the app does not need every component
+- [ ] **Use `defineComponents()` with the specific components** that you need
+- [ ] **Audit your imports regularly** - remove the components that you do not use
 - [ ] **Lazy load rarely-used components** (dialogs, modals, etc.)
+- [ ] **Set an `igc-theme-<name>` condition** if the app uses only one theme
 - [ ] **Split by routes** - load components only for active routes
 - [ ] **Analyze your bundle** - use bundle analyzer tools
 - [ ] **Enable tree-shaking** - use named imports, not side-effect imports
-- [ ] **Minify in production** - ensure build tool minification is enabled
+- [ ] **Minify in production** - enable minification in the build tool
 - [ ] **Use compression** - enable gzip/brotli on your server
 
 ## Common Issues and Solutions
@@ -583,11 +429,11 @@ Here's what you can expect in terms of bundle size:
 
 **Investigate:**
 
-1. Check if you're importing many components at once
-2. Verify tree-shaking is working (check build output)
-3. Look for duplicate dependencies
-4. Check if source maps are included in production
-5. For React, ensure you're using `igniteui-react` instead of `igniteui-webcomponents`
+1. Check if you import many components at the same time
+2. Make sure that tree-shaking works (check the build output)
+3. Search for duplicate dependencies
+4. Check if the production build includes source maps
+5. For React, make sure that you import only the `Igr` components that you use
 
 **Solutions:**
 
@@ -611,7 +457,7 @@ async function loadDialog() {
 
 ### Issue: Components not working after optimizing imports
 
-**Cause:** Forgot to import a component you're using
+**Cause:** You did not import a component that you use.
 
 **Solution:**
 
@@ -625,7 +471,7 @@ defineComponents(IgcButtonComponent); // Add this
 
 ### Issue: TypeScript errors after changing imports
 
-**Solution:** Update type imports:
+**Solution:** Update the type imports:
 
 ```typescript
 // Import types separately if needed
@@ -634,72 +480,15 @@ import type { IgcButtonComponent } from 'igniteui-webcomponents';
 
 ## Monitoring Bundle Size
 
-### Set up bundle size monitoring in CI/CD
-
-**Using bundlesize (for any build tool):**
-
-```bash
-npm install --save-dev bundlesize
-```
-
-**Package.json:**
-
-```json
-{
-  "scripts": {
-    "test:size": "bundlesize"
-  },
-  "bundlesize": [
-    {
-      "path": "./dist/**/*.js",
-      "maxSize": "300 kB"
-    }
-  ]
-}
-```
-
-**Run in CI:**
-
-```bash
-npm run build
-npm run test:size
-```
-
-### GitHub Actions Example
-
-```yaml
-name: Bundle Size Check
-
-on: [pull_request]
-
-jobs:
-  size:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-node@v3
-      - run: npm ci
-      - run: npm run build
-      - run: npm run test:size
-```
-
-## Expected Results
-
-After optimization, you should see:
-
-- **Initial load time reduced** by 40-60%
-- **Bundle size reduced** by 50-80%
-- **Better Core Web Vitals** scores
-- **Faster time to interactive**
-- **Lower bandwidth usage** for users
+To monitor the bundle size in CI continuously, you can use tools such as [bundlesize](https://www.npmjs.com/package/bundlesize), [size-limit](https://www.npmjs.com/package/size-limit), or the [Bundlewatch GitHub Action](https://github.com/apps/bundlewatch). These tools can fail a pull request if the bundle is larger than a defined limit. After you complete the import optimization, configure a size limit that is applicable to the component set of your project.
 
 ## Next Steps
 
-- Profile your application with Chrome DevTools Performance tab
-- Implement lazy loading for heavy components
-- Consider using CDN for static assets
+- Profile your application with the Chrome DevTools Performance tab
+- Use lazy loading for large components
+- If possible, use a CDN for static assets
 - Enable HTTP/2 for better resource loading
-- Check [igniteui-wc-integrate-with-framework](../igniteui-wc-integrate-with-framework/SKILL.md) for proper setup
+- Check [igniteui-wc-integrate-with-framework](../igniteui-wc-integrate-with-framework/SKILL.md) for the correct setup
 
 ## Additional Resources
 
