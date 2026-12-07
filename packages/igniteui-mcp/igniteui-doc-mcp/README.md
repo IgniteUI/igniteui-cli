@@ -64,11 +64,11 @@ claude mcp add igniteui -- npx -y @igniteui/mcp-server
 
 ### VS Code
 
-Add to `.vscode/mcp.json`:
+Add to `.mcp.json` in the workspace root (VS Code, Claude Code and GitHub Copilot read it), or run `npx igniteui-cli ai-config` to write it for you:
 
 ```json
 {
-  "servers": {
+  "mcpServers": {
     "igniteui": {
       "type": "stdio",
       "command": "npx",
