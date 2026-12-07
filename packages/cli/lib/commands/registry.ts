@@ -46,7 +46,23 @@ function addHandler(argv: ArgumentsCamelCase<PositionalArgs>): void {
 	if (!isRegistryNamespace(namespace)) {
 		return fail(`"${namespace}" is not a registry namespace. Use @ and lowercase letters, numbers or dashes, e.g. @acme.`);
 	}
-	const entry: RegistryConfigEntry = argv.ref ? { url: argv.url!, ref: argv.ref } : argv.url!;
+	const headers: { [name: string]: string } = {};
+	for (const header of [argv.header ?? []].flat()) {
+		const separator = header.indexOf(":");
+		const name = header.slice(0, separator).trim();
+		const value = header.slice(separator + 1).trim();
+		if (separator < 1 || !value) {
+			return fail(`A header is written as "Name: value".`);
+		}
+		headers[name] = value;
+	}
+	const names = Object.keys(headers);
+	if (names.length && !argv.global) {
+		return fail("Headers are saved in the global configuration only, so they never end up in a repository. Add --global.");
+	}
+	const entry: RegistryConfigEntry = argv.ref || names.length
+		? { url: argv.url!, ...(argv.ref ? { ref: argv.ref } : {}), ...(names.length ? { headers } : {}) }
+		: argv.url!;
 	let location: string;
 	try {
 		location = createRegistrySource(entry).location;
@@ -64,6 +80,10 @@ function addHandler(argv: ArgumentsCamelCase<PositionalArgs>): void {
 	config.registries = { ...config.registries, [namespace]: entry };
 	ProjectConfig.setConfig(config, !!argv.global);
 	Util.log(`Registry ${namespace} set to ${location}.`);
+	for (const name of names.filter(x => !/\$\{\w+\}/.test(headers[x]))) {
+		Util.warn(`The value of ${name} is saved as written in ${ProjectConfig.configFile} in your home folder. To keep a secret ` +
+			`out of the file, name an environment variable instead: --header '${name}: Bearer \${ACME_TOKEN}'`, "yellow");
+	}
 	Util.log(`List its templates with: ig list --registry ${namespace}`);
 }
 
@@ -90,7 +110,12 @@ function listHandler(): void {
 	}
 	const length = Math.max(...registries.map(x => x.namespace.length));
 	for (const registry of registries) {
-		Util.log(`${registry.namespace.padEnd(length + 3)}${describe(registry.entry)}  (${registry.scope})`);
+		const headers = typeof registry.entry === "object" && registry.entry?.headers;
+		const names = headers && typeof headers === "object" ? Object.keys(headers).filter(x => /^[\w-]+$/.test(x)) : [];
+		const note = !headers ? ""
+			: registry.scope === "local" ? "  headers: not read from a project's configuration"
+			: `  headers: ${names.join(", ")}`;
+		Util.log(`${registry.namespace.padEnd(length + 3)}${describe(registry.entry)}  (${registry.scope})${note}`);
 	}
 }
 
@@ -117,7 +142,18 @@ const command: CommandType = {
 							type: "string",
 							requiresArg: true
 						})
+						.option("header", {
+							// eslint-disable-next-line no-template-curly-in-string
+							describe: "Header for a private registry, as \"Name: value\"; ${NAME} in the value is read from the " +
+								"environment on each request. Saved with --global only",
+							type: "string",
+							array: true,
+							requiresArg: true
+						})
 						.example("$0 registry add @acme https://templates.acme.com/r/{name}.json", "Add a registry served over HTTPS")
+						// eslint-disable-next-line no-template-curly-in-string
+						.example("$0 registry add @acme https://templates.acme.com/r/{name}.json --global --header 'Authorization: Bearer ${ACME_TOKEN}'",
+							"Add a private registry; the token stays in the environment")
 						.example("$0 registry add @team github:acme/ig-templates --ref v2", "Add a public GitHub repository at a tag");
 				},
 				handler: addHandler

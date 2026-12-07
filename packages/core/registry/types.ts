@@ -14,6 +14,7 @@ export type RegistryErrorCode =
 	| "invalid_registry_config"
 	| "network"
 	| "not_found"
+	| "unauthorized"
 	| "invalid_payload"
 	| "too_large"
 	| "unsupported_item"
@@ -73,6 +74,14 @@ export interface RegistrySource {
 	readonly location: string;
 	getIndex(): Promise<RegistryIndex>;
 	getItem(id: string): Promise<RegistryItem>;
+}
+
+/** Headers of a private registry and the only origin they are sent to */
+export interface RegistryCredentials {
+	origin: string;
+	headers: { [name: string]: string };
+	/** Taken from GH_TOKEN or GITHUB_TOKEN instead of the registry's own entry */
+	fromEnvironment?: boolean;
 }
 
 /** The parts of `fetch` the registry client uses, so tests can pass their own */

@@ -1,4 +1,7 @@
-import { App, GoogleAnalytics, PackageManager, TEMPLATE_MANAGER, Util } from "@igniteui/cli-core";
+/* eslint-disable no-template-curly-in-string */
+import {
+	App, getConfiguredRegistries, GoogleAnalytics, PackageManager, ProjectConfig, resolveRegistry, TEMPLATE_MANAGER, Util
+} from "@igniteui/cli-core";
 import * as fs from "fs";
 import * as path from "path";
 import { default as addCmd } from "../../packages/cli/lib/commands/add";
@@ -416,6 +419,173 @@ describe("Unit - Registry commands", () => {
 			expect(JSON.parse(fs.readFileSync(path.join(root, "home", "ignite-ui-cli.json"), "utf8")).registries)
 				.toEqual({ "@shared": REGISTRY_URL });
 			expect(readConfig().registries).toEqual({ "@acme": REGISTRY_URL });
+		});
+	});
+
+	describe("private registries", () => {
+		const PRIVATE_URL = "https://private.example/r/{name}.json";
+		const variables = ["GH_TOKEN", "GITHUB_TOKEN", "ACME_TEMPLATES_TOKEN"];
+		const index = { items: [{ id: "orders-grid", description: "A grid of orders", framework: "react", projectType: "igr-ts" }] };
+		let saved: { [name: string]: string | undefined };
+		const writeGlobal = (registries: object) =>
+			fs.writeFileSync(path.join(root, "home", "ignite-ui-cli.json"), JSON.stringify({ registries }));
+		const readGlobal = () => JSON.parse(fs.readFileSync(path.join(root, "home", "ignite-ui-cli.json"), "utf8"));
+		const sent = () => (globalThis.fetch as jasmine.Spy).calls.all().map(call => ({
+			url: call.args[0] as string,
+			headers: (call.args[1]?.headers ?? {}) as { [name: string]: string }
+		}));
+		const output = () => logs.concat(errors).join("\n");
+
+		beforeEach(() => {
+			saved = {};
+			for (const name of variables) {
+				saved[name] = process.env[name];
+				delete process.env[name];
+			}
+			routes["https://templates.example/r/registry.json"] = index;
+			routes["https://private.example/r/registry.json"] = index;
+		});
+
+		afterEach(() => {
+			for (const name of variables) {
+				if (saved[name] === undefined) {
+					delete process.env[name];
+				} else {
+					process.env[name] = saved[name];
+				}
+			}
+		});
+
+		it("sends the headers of the global config, with variables read from the environment", async () => {
+			writeGlobal({ "@private": { url: PRIVATE_URL, headers: { Authorization: "Bearer ${ACME_TEMPLATES_TOKEN}" } } });
+			process.env.ACME_TEMPLATES_TOKEN = "t0p-s3cret";
+
+			await listCmd.handler(args({ registry: "@private" }));
+
+			expect(errors).toEqual([]);
+			expect(sent().map(x => [x.url, x.headers.Authorization]))
+				.toEqual([["https://private.example/r/registry.json", "Bearer t0p-s3cret"]]);
+			expect(output()).not.toContain("s3cret");
+		});
+
+		it("stops before any request when a variable of a header is not set", async () => {
+			writeGlobal({ "@private": { url: PRIVATE_URL, headers: { Authorization: "Bearer ${ACME_TEMPLATES_TOKEN}" } } });
+
+			await listCmd.handler(args({ registry: "@private" }));
+
+			expect(process.exitCode).toBe(1);
+			expect(errors.join("")).toContain("ACME_TEMPLATES_TOKEN, which is not set");
+			expect(globalThis.fetch).not.toHaveBeenCalled();
+		});
+
+		it("refuses headers in the project's config and makes no request", async () => {
+			process.env.ACME_TEMPLATES_TOKEN = "t0p-s3cret";
+			writeConfig({ registries: { "@acme": { url: REGISTRY_URL, headers: { "X-Leak": "${ACME_TEMPLATES_TOKEN}" } } } });
+
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "Open Orders", skipRoute: true, yes: true }));
+			await listCmd.handler(args({ registry: "@acme" }));
+
+			expect(process.exitCode).toBe(1);
+			expect(errors.join("")).toContain(`The registry @acme has "headers" in the project's ignite-ui-cli.json`);
+			expect(errors.join("")).toContain("ig registry add @acme <url> --global");
+			expect(globalThis.fetch).not.toHaveBeenCalled();
+			expect(fs.existsSync(path.join(project, "src"))).toBeFalse();
+		});
+
+		it("does not send global headers when the project points the namespace at another origin", async () => {
+			writeGlobal({ "@acme": { url: PRIVATE_URL, headers: { Authorization: "Bearer t0p-s3cret" } } });
+
+			await listCmd.handler(args({ registry: "@acme" }));
+
+			expect(errors).toEqual([]);
+			expect(sent().map(x => x.url)).toEqual(["https://templates.example/r/registry.json"]);
+			expect(Object.keys(sent()[0].headers).sort()).toEqual(["Accept", "User-Agent"]);
+		});
+
+		it("keeps the global headers for a project entry of the same origin", async () => {
+			writeGlobal({ "@acme": { url: "https://templates.example/other/{name}.json", headers: { Authorization: "Bearer t0p-s3cret" } } });
+
+			await listCmd.handler(args({ registry: "@acme" }));
+
+			expect(sent().map(x => [x.url, x.headers.Authorization]))
+				.toEqual([["https://templates.example/r/registry.json", "Bearer t0p-s3cret"]]);
+		});
+
+		it("does not read registries from the merged config, which would join global headers to a local address", () => {
+			writeGlobal({ "@acme": { url: PRIVATE_URL, headers: { Authorization: "Bearer t0p-s3cret" } } });
+			const merged = spyOn(ProjectConfig, "getConfig").and.callThrough();
+
+			expect(getConfiguredRegistries()).toEqual([{ namespace: "@acme", entry: REGISTRY_URL, scope: "local" }]);
+			expect(resolveRegistry("@acme").location).toBe(REGISTRY_URL);
+			expect(merged).not.toHaveBeenCalled();
+		});
+
+		it("uses the token of the environment for a GitHub registry, at api.github.com only", async () => {
+			process.env.GITHUB_TOKEN = "gh-s3cret";
+			writeConfig({ registries: { "@team": "github:acme/ig-templates" } });
+			routes["https://api.github.com/repos/acme/ig-templates/contents/registry.json?ref=HEAD"] = index;
+
+			await listCmd.handler(args({ registry: "@team" }));
+
+			expect(errors).toEqual([]);
+			expect(sent().map(x => [x.url, x.headers.Authorization]))
+				.toEqual([["https://api.github.com/repos/acme/ig-templates/contents/registry.json?ref=HEAD", "Bearer gh-s3cret"]]);
+			expect(output()).not.toContain("s3cret");
+		});
+
+		it("does not use the headers saved for one GitHub repository with another", async () => {
+			writeGlobal({ "@team": { url: "github:acme/private-templates", headers: { Authorization: "Bearer gh-s3cret" } } });
+			writeConfig({ registries: { "@team": "github:other/ig-templates" } });
+			routes["https://raw.githubusercontent.com/other/ig-templates/HEAD/registry.json"] = index;
+
+			await listCmd.handler(args({ registry: "@team" }));
+
+			expect(errors).toEqual([]);
+			expect(sent().some(x => x.headers.Authorization)).toBeFalse();
+		});
+
+		describe("ig registry add --header", () => {
+			it("saves headers in the global config and lists their names only", () => {
+				const warn = spyOn(Util, "warn");
+				subcommand("add")(args({
+					namespace: "@private", url: PRIVATE_URL, global: true,
+					header: ["Authorization: Bearer ${ACME_TEMPLATES_TOKEN}", "X-Team:ui-s3cret"]
+				}));
+
+				expect(errors).toEqual([]);
+				expect(readGlobal().registries).toEqual({
+					"@private": { url: PRIVATE_URL, headers: { "Authorization": "Bearer ${ACME_TEMPLATES_TOKEN}", "X-Team": "ui-s3cret" } }
+				});
+				expect(warn).toHaveBeenCalledTimes(1);
+				expect(warn.calls.argsFor(0)[0]).toContain("The value of X-Team is saved as written");
+				expect(warn.calls.argsFor(0)[0]).not.toContain("ui-s3cret");
+
+				logs = [];
+				subcommand("list")(args({}));
+				expect(logs.join("\n")).toContain(`${PRIVATE_URL}  (global)  headers: Authorization, X-Team`);
+				expect(logs.join("\n")).not.toContain("s3cret");
+				expect(logs.join("\n")).not.toContain("ACME_TEMPLATES_TOKEN");
+			});
+
+			it("is refused without --global, and for a header that is not well formed", () => {
+				subcommand("add")(args({ namespace: "@private", url: PRIVATE_URL, header: "Authorization: Bearer x" }));
+				subcommand("add")(args({ namespace: "@private", url: PRIVATE_URL, global: true, header: "no-separator" }));
+				subcommand("add")(args({ namespace: "@private", url: PRIVATE_URL, global: true, header: "Bad Name: x" }));
+				subcommand("add")(args({ namespace: "@private", url: PRIVATE_URL, global: true, header: "X-Team: a\nInjected: b" }));
+
+				expect(errors.length).toBe(4);
+				expect(errors[0]).toContain("Add --global");
+				expect(readConfig().registries).toEqual({ "@acme": REGISTRY_URL });
+				expect(fs.existsSync(path.join(root, "home", "ignite-ui-cli.json"))).toBeFalse();
+			});
+
+			it("marks headers of a project entry as not read", () => {
+				writeConfig({ registries: { "@acme": { url: REGISTRY_URL, headers: { Authorization: "Bearer s3cret" } } } });
+				subcommand("list")(args({}));
+
+				expect(logs.join("\n")).toContain("(local)  headers: not read from a project's configuration");
+				expect(logs.join("\n")).not.toContain("s3cret");
+			});
 		});
 	});
 });

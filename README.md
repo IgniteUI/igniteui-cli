@@ -142,7 +142,7 @@ ig list
 ```
 
 #### Adding templates from a registry
-A team can keep its own view templates in a registry and add them like the built-in ones. A registry is either a public GitHub repository or any HTTPS host. Give it a namespace once:
+A team can keep its own view templates in a registry and add them like the built-in ones. A registry is either a GitHub repository or any HTTPS host. Give it a namespace once:
 ```bash
 ig registry add @acme https://templates.acme.com/r/{name}.json
 ig registry add @team github:acme/ig-templates --ref v2
@@ -154,9 +154,15 @@ ig add @acme/orders-grid orders
 ```
 `ig add` shows where the template comes from, the files it creates and the packages it installs, and asks before writing anything. Pass `--yes` to skip the question, which is required where the CLI cannot ask (CI, scripts, AI agents). A template can only create new files inside the project; dot files and folders and `node_modules` are refused.
 
-Registries are stored under `registries` in `ignite-ui-cli.json`; `ig registry add --global` keeps them for every project, and `ig registry list` and `ig registry remove <namespace>` manage them. Templates from a registry are supported in Angular, React and Web Components projects. In an Angular project the schematic takes them too: `ng g @igniteui/angular-schematics:component @acme/orders-grid orders`. Registries are public for now: no credentials are sent.
+Registries are stored under `registries` in `ignite-ui-cli.json`; `ig registry add --global` keeps them for every project, and `ig registry list` and `ig registry remove <namespace>` manage them. Templates from a registry are supported in Angular, React and Web Components projects. In an Angular project the schematic takes them too: `ng g @igniteui/angular-schematics:component @acme/orders-grid orders`.
 
 Behind a proxy, registry requests follow the `HTTPS_PROXY` and `NO_PROXY` environment variables (Node 24.14 or newer; on an older version also set `NODE_USE_ENV_PROXY=1`). The `proxy` and `https-proxy` settings of npm are not read.
+
+A private registry needs headers or, on GitHub, a token:
+```bash
+ig registry add @acme https://templates.acme.com/r/{name}.json --global --header 'Authorization: Bearer ${ACME_TEMPLATES_TOKEN}'
+```
+`${NAME}` in a header value is read from the environment on each request, so the secret stays out of the file; the single quotes keep the shell from filling it in. Headers are saved in the global configuration and read from there only: `headers` in a project's `ignite-ui-cli.json` are refused, since that file comes with the repository. They are sent to the host they were saved for and not after a redirect to another one. For a private GitHub repository set `GH_TOKEN` or `GITHUB_TOKEN`, or save an `Authorization` header with the registry; the token is sent to `api.github.com` only.
 
 A GitHub registry has a `registry.json` at its root and one template folder per item (`template.json` and `files/`, the layout `ig generate template` creates). An HTTPS registry serves `registry.json` and one JSON file per item, each at the URL with `{name}` replaced:
 ```json

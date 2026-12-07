@@ -1,5 +1,5 @@
 import * as http from "http";
-import { FetchLike, RegistryError } from "./types";
+import { FetchLike, RegistryCredentials, RegistryError } from "./types";
 import { REGISTRY_LIMITS } from "./validate";
 
 const MAX_REDIRECTS = 5;
@@ -9,6 +9,7 @@ export interface RegistryRequestOptions {
 	fetch?: FetchLike;
 	maxBytes?: number;
 	accept?: string;
+	credentials?: RegistryCredentials;
 }
 
 const PROXY_VARIABLES = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"];
@@ -103,7 +104,8 @@ async function readBody(response: Response, maxBytes: number, url: URL): Promise
 
 /**
  * GET over HTTPS with a size limit and a timeout. Redirects are followed by hand so each hop is checked
- * to be HTTPS too. No credentials are sent. `HTTPS_PROXY` and `NO_PROXY` are followed.
+ * to be HTTPS too. `HTTPS_PROXY` and `NO_PROXY` are followed. Credentials go to their own origin only,
+ * and not at all once a redirect has left it.
  */
 export async function registryGet(target: string, options: RegistryRequestOptions = {}): Promise<Buffer> {
 	if (options.fetch) {
@@ -120,17 +122,31 @@ export async function registryGet(target: string, options: RegistryRequestOption
 async function get(target: string, options: RegistryRequestOptions): Promise<Buffer> {
 	const request = options.fetch ?? fetch;
 	const maxBytes = options.maxBytes ?? REGISTRY_LIMITS.responseBytes;
+	const credentials = options.credentials;
+	let sent: { [name: string]: string } | undefined = credentials?.headers;
 	let url = httpsUrl(target);
 	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+		if (url.origin !== credentials?.origin) {
+			sent = undefined;
+		}
+		const trusted = !!sent;
+		const headers: { [name: string]: string } = { "User-Agent": "igniteui-cli" };
+		for (const [name, value] of Object.entries(sent ?? {})) {
+			if (name.toLowerCase() === "user-agent") {
+				delete headers["User-Agent"];
+			}
+			if (name.toLowerCase() !== "accept") {
+				headers[name] = value;
+			}
+		}
+		headers.Accept = options.accept ?? "application/json";
 		let response: Response;
 		try {
-			response = await request(url.href, {
-				redirect: "manual",
-				headers: { "Accept": options.accept ?? "application/json", "User-Agent": "igniteui-cli" },
-				signal: AbortSignal.timeout(TIMEOUT_MS)
-			});
+			response = await request(url.href, { redirect: "manual", headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
 		} catch (error) {
-			throw new RegistryError("network", `Could not reach ${url.host}: ${(error as Error).message}.${proxyHint()}`);
+			const reason = Object.values(credentials?.headers ?? {}).filter(x => x)
+				.reduce((text, secret) => text.split(secret).join("***"), String((error as Error).message));
+			throw new RegistryError("network", `Could not reach ${url.host}: ${reason}.${proxyHint()}`);
 		}
 		if (response.status >= 300 && response.status < 400) {
 			const location = response.headers.get("location");
@@ -143,10 +159,17 @@ async function get(target: string, options: RegistryRequestOptions): Promise<Buf
 		if (response.status === 404) {
 			throw new RegistryError("not_found", `Not found: ${url.href}`);
 		}
+		if (response.status === 401) {
+			throw new RegistryError("unauthorized", trusted
+				? `${url.host} refused the credentials configured for it (401).`
+				: `${url.host} asks for a login (401) for ${url.pathname}.`);
+		}
 		if (!response.ok) {
 			const limited = (response.status === 403 || response.status === 429) && url.host === "api.github.com";
-			throw new RegistryError("network", `${url.host} answered ${response.status} for ${url.pathname}` +
-				(limited ? " (GitHub limits requests without a login; try again later)" : ""));
+			const note = !limited ? "" : trusted
+				? " (the token may not have access to the repository, or its request limit is used up)"
+				: " (GitHub limits requests without a login; try again later)";
+			throw new RegistryError("network", `${url.host} answered ${response.status} for ${url.pathname}${note}`);
 		}
 		return readBody(response, maxBytes, url);
 	}

@@ -1,6 +1,6 @@
 import {
 	App, checkRegistryRequires, createRegistrySource, decodeItemFiles, loadRegistryTemplateFolder, FetchLike, GitHubRegistrySource, HttpRegistrySource, isSafeRelativePath, parseRegistryId,
-	REGISTRY_LIMITS, RegistryError, registryGet, RegistryItemFile, validateIndex, validateItem, writeRegistryItemToCache
+	REGISTRY_LIMITS, RegistryError, registryGet, registryGetJson, RegistryItemFile, Util, validateIndex, validateItem, writeRegistryItemToCache
 } from "@igniteui/cli-core";
 import * as fs from "fs";
 import * as os from "os";
@@ -386,6 +386,84 @@ describe("Unit - Template registries", () => {
 			expect(error.code).toBe("network");
 			expect(error.message).toContain("a.example");
 		});
+
+		describe("credentials", () => {
+			const credentials = { origin: "https://a.example", headers: { "Authorization": "Bearer s3cret-value", "X-Team": "ui" } };
+			const sentTo = (requests: { url: string, init?: RequestInit }[]) => requests
+				.filter(x => Object.keys(x.init?.headers ?? {}).some(name => /authorization|x-team/i.test(name)))
+				.map(x => x.url);
+
+			it("sends them to their origin and to no other host or port", async () => {
+				const { fetch, requests } = fakeFetch({
+					"https://a.example/direct": () => new Response("ok"),
+					"https://b.example/other": () => new Response("ok"),
+					"https://a.example:8443/port": () => new Response("ok")
+				});
+				await registryGet("https://a.example/direct", { fetch, credentials });
+				await registryGet("https://b.example/other", { fetch, credentials });
+				await registryGet("https://a.example:8443/port", { fetch, credentials });
+				await registryGet("https://a.example/direct", { fetch });
+
+				expect(sentTo(requests)).toEqual(["https://a.example/direct"]);
+				expect(requests[0].init?.headers).toEqual({
+					"User-Agent": "igniteui-cli", "Authorization": "Bearer s3cret-value", "X-Team": "ui", "Accept": "application/json"
+				});
+			});
+
+			it("drops them once a redirect leaves the origin, also when a later one comes back", async () => {
+				const redirect = (location: string) => () => new Response("", { status: 302, headers: { location } });
+				const { fetch, requests } = fakeFetch({
+					"https://a.example/x": redirect("https://b.example/y"),
+					"https://b.example/y": redirect("https://a.example/z"),
+					"https://a.example/z": () => new Response("ok"),
+					"https://a.example/same": redirect("/z")
+				});
+				expect((await registryGet("https://a.example/x", { fetch, credentials })).toString()).toBe("ok");
+				expect(requests.map(x => x.url)).toEqual(["https://a.example/x", "https://b.example/y", "https://a.example/z"]);
+				expect(sentTo(requests)).toEqual(["https://a.example/x"]);
+
+				requests.length = 0;
+				await registryGet("https://a.example/same", { fetch, credentials });
+				expect(sentTo(requests)).toEqual(["https://a.example/same", "https://a.example/z"]);
+			});
+
+			it("does not let a header replace the media type that is asked for", async () => {
+				const { fetch, requests } = fakeFetch({ "https://a.example/x": () => new Response("ok") });
+				await registryGet("https://a.example/x", {
+					fetch, accept: "text/plain",
+					credentials: { origin: "https://a.example", headers: { "accept": "text/html", "user-agent": "acme" } }
+				});
+				expect(requests[0].init?.headers).toEqual({ "user-agent": "acme", "Accept": "text/plain" });
+			});
+
+			it("keeps their values out of every error message", async () => {
+				const failing: FetchLike = async () => { throw new Error(`"Bearer s3cret-value" is an invalid header value`); };
+				const { fetch } = fakeFetch({
+					"https://a.example/401": () => new Response("Bearer s3cret-value", { status: 401 }),
+					"https://a.example/403": () => new Response("", { status: 403 }),
+					"https://a.example/500": () => new Response("", { status: 500 }),
+					"https://a.example/html": () => new Response("<html>"),
+					"https://a.example/loop": () => new Response("", { status: 302, headers: { location: "https://a.example/loop" } })
+				});
+				const errors = [
+					await rejection(registryGet("https://a.example/x", { fetch: failing, credentials })),
+					await rejection(registryGet("https://a.example/401", { fetch, credentials })),
+					await rejection(registryGet("https://a.example/403", { fetch, credentials })),
+					await rejection(registryGet("https://a.example/500", { fetch, credentials })),
+					await rejection(registryGet("https://a.example/missing", { fetch, credentials })),
+					await rejection(registryGet("https://a.example/loop", { fetch, credentials })),
+					await rejection(registryGet("https://a.example/big", { fetch, credentials, maxBytes: 0 })),
+					await rejection(registryGetJson("https://a.example/html", { fetch, credentials }))
+				];
+				expect(errors.map(x => x.code))
+					.toEqual(["network", "unauthorized", "network", "network", "not_found", "network", "not_found", "invalid_payload"]);
+				for (const error of errors) {
+					expect(error.message).not.toContain("s3cret");
+				}
+				expect(errors[1].message).toContain("refused the credentials");
+				expect((await rejection(registryGet("https://a.example/401", { fetch }))).message).toContain("asks for a login");
+			});
+		});
 	});
 
 	describe("proxy", () => {
@@ -494,7 +572,11 @@ describe("Unit - Template registries", () => {
 			const invalid = [
 				"http://t.example/r/{name}.json", "https://t.example/r/item.json", "github:acme", "github:acme/../x",
 				{ url: "github:acme/x", ref: "../main" }, { url: "github:acme/x", ref: "-x y" },
-				{ url: "https://t.example/{name}.json", ref: "v2" }, { url: 5 }, null
+				{ url: "https://t.example/{name}.json", ref: "v2" }, { url: 5 }, null,
+				{ url: "https://t.example/{name}.json", headers: "Authorization: x" },
+				{ url: "https://t.example/{name}.json", headers: { "Bad Name": "x" } },
+				{ url: "https://t.example/{name}.json", headers: { "X-Team": 5 } },
+				{ url: "https://t.example/{name}.json", headers: { "X-Team": "a\nInjected: b" } }
 			];
 			for (const entry of invalid) {
 				expect(code(() => createRegistrySource(entry as never))).withContext(JSON.stringify(entry)).toBe("invalid_registry_config");
@@ -525,29 +607,47 @@ describe("Unit - Template registries", () => {
 		});
 
 		describe("GitHub", () => {
-			const raw = "https://raw.githubusercontent.com/acme/ig-templates/v2";
-			const tree = "https://api.github.com/repos/acme/ig-templates/git/trees/v2?recursive=1";
+			const sha = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
+			const raw = `https://raw.githubusercontent.com/acme/ig-templates/${sha}`;
+			const api = "https://api.github.com/repos/acme/ig-templates";
+			const tree = `${api}/git/trees/v2?recursive=1`;
+			const blobSha = (index: number) => String(index).repeat(40);
 			const blobs = (...paths: string[]) => json({
-				sha: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
-				tree: paths.map(p => ({ path: p, type: "blob", size: 1 }))
+				sha,
+				tree: paths.map((p, index) => ({ path: p, type: "blob", size: 1, sha: blobSha(index) }))
+			});
+			const authorization = (request: { init?: RequestInit }) =>
+				(request.init?.headers as { [name: string]: string } | undefined)?.Authorization;
+			const publicRoutes = () => ({
+				[`${raw}/registry.json`]: () => json({ items: [{ ...meta({ version: undefined }), path: "templates/orders" }] }),
+				[tree]: () => blobs("README.md", "templates/orders/template.json", "templates/orders/files/src/app/__path__/a.tsx",
+					"templates/orders/files/src/assets/logo.png", "templates/other/files/x.ts"),
+				[`${raw}/templates/orders/template.json`]: () => json(meta({ version: undefined, packages: ["igniteui-react-grids"] })),
+				[`${raw}/templates/orders/files/src/app/__path__/a.tsx`]: () => new Response("A"),
+				[`${raw}/templates/orders/files/src/assets/logo.png`]: () => new Response(new Uint8Array([0, 255, 1]))
 			});
 
-			it("reads an item from its template folder", async () => {
-				const { fetch, requests } = fakeFetch({
-					[`${raw}/registry.json`]: () => json({ items: [{ ...meta({ version: undefined }), path: "templates/orders" }] }),
-					[tree]: () => blobs("README.md", "templates/orders/template.json", "templates/orders/files/src/app/__path__/a.tsx",
-						"templates/orders/files/src/assets/logo.png", "templates/other/files/x.ts"),
-					[`${raw}/templates/orders/template.json`]: () => json(meta({ version: undefined, packages: ["igniteui-react-grids"] })),
-					[`${raw}/templates/orders/files/src/app/__path__/a.tsx`]: () => new Response("A"),
-					[`${raw}/templates/orders/files/src/assets/logo.png`]: () => new Response(new Uint8Array([0, 255, 1]))
-				});
+			it("reads an item from its template folder at the commit the listing names", async () => {
+				const { fetch, requests } = fakeFetch(publicRoutes());
 				const item = await new GitHubRegistrySource("github:acme/ig-templates", "v2", fetch).getItem("orders-grid");
 
 				expect(item.files.map(x => x.path)).toEqual(["src/app/__path__/a.tsx", "src/assets/logo.png"]);
 				expect([...item.files[1].data]).toEqual([0, 255, 1]);
 				expect(item.version).toBe("0a1b2c3d4e5f");
 				expect(item.packages).toEqual(["igniteui-react-grids"]);
-				expect(requests.every(x => /^https:\/\/(raw\.githubusercontent\.com|api\.github\.com)\//.test(x.url))).toBeTrue();
+				expect(requests[0].url).toBe(tree);
+				expect(requests.slice(1).every(x => x.url.startsWith(`${raw}/`))).toBeTrue();
+				expect(requests.length).toBe(5);
+				expect(requests.some(x => authorization(x))).toBeFalse();
+			});
+
+			it("reads the index at the ref without a call to the API", async () => {
+				const { fetch, requests } = fakeFetch({
+					"https://raw.githubusercontent.com/acme/ig-templates/v2/registry.json": () => json({ items: [meta()] })
+				});
+				const index = await new GitHubRegistrySource("github:acme/ig-templates", "v2", fetch).getIndex();
+				expect(index.items.map(x => x.id)).toEqual(["orders-grid"]);
+				expect(requests.length).toBe(1);
 			});
 
 			it("refuses an item that is not in the index, has no template.json or has hostile paths", async () => {
@@ -565,16 +665,81 @@ describe("Unit - Template registries", () => {
 				expect(requests.some(x => x.url.includes(".github/workflows"))).toBeFalse();
 			});
 
-			it("refuses a truncated tree and reports the rate limit", async () => {
-				const index = { [`${raw}/registry.json`]: () => json({ items: [meta()] }) };
-				const truncated = fakeFetch({ ...index, [tree]: () => json({ tree: [], truncated: true }) });
-				expect((await rejection(new GitHubRegistrySource("github:acme/ig-templates", "v2", truncated.fetch).getItem("orders-grid"))).code)
-					.toBe("invalid_payload");
+			it("refuses a truncated tree or one without a commit, and reports the rate limit", async () => {
+				const get = (answer: () => Response) =>
+					rejection(new GitHubRegistrySource("github:acme/ig-templates", "v2", fakeFetch({ [tree]: answer }).fetch).getItem("orders-grid"));
 
-				const limited = fakeFetch({ ...index, [tree]: () => new Response("", { status: 403 }) });
-				const error = await rejection(new GitHubRegistrySource("github:acme/ig-templates", "v2", limited.fetch).getItem("orders-grid"));
+				expect((await get(() => json({ sha, tree: [], truncated: true }))).code).toBe("invalid_payload");
+				expect((await get(() => json({ sha: "v2", tree: [] }))).code).toBe("invalid_payload");
+
+				const error = await get(() => new Response("", { status: 403 }));
 				expect(error.code).toBe("network");
 				expect(error.message).toContain("limits requests");
+			});
+
+			it("says what a private repository needs when there is no token", async () => {
+				const error = await rejection(new GitHubRegistrySource("github:acme/ig-templates", "v2", fakeFetch({}).fetch).getItem("orders-grid"));
+				expect(error.code).toBe("not_found");
+				expect(error.message).toContain("GH_TOKEN");
+			});
+
+			describe("with a token", () => {
+				const token = "Bearer gh-s3cret-token";
+				const credentials = { origin: "https://api.github.com", headers: { Authorization: token } };
+				const privateRoutes = () => ({
+					[tree]: () => blobs("README.md", "templates/orders/template.json", "templates/orders/files/src/app/__path__/a.tsx"),
+					[`${api}/contents/registry.json?ref=${sha}`]: () => json({ items: [{ ...meta(), path: "templates/orders" }] }),
+					[`${api}/contents/registry.json?ref=v2`]: () => json({ items: [meta()] }),
+					[`${api}/contents/templates/orders/template.json?ref=${sha}`]: () => json(meta()),
+					[`${api}/git/blobs/${blobSha(2)}`]: () => new Response("", { status: 302, headers: { location: "https://objects.example/blob" } }),
+					"https://objects.example/blob": () => new Response("A")
+				});
+
+				it("reads everything from the API and sends the token nowhere else", async () => {
+					const { fetch, requests } = fakeFetch(privateRoutes());
+					const source = new GitHubRegistrySource("github:acme/ig-templates", "v2", fetch, credentials);
+					const item = await source.getItem("orders-grid");
+					await source.getIndex();
+
+					expect(item.files.map(x => [x.path, x.data.toString()])).toEqual([["src/app/__path__/a.tsx", "A"]]);
+					expect(requests.some(x => x.url.includes("raw.githubusercontent.com"))).toBeFalse();
+					for (const request of requests) {
+						expect(authorization(request)).withContext(request.url)
+							.toBe(request.url.startsWith("https://api.github.com/") ? token : undefined);
+					}
+					expect(requests.filter(x => authorization(x)).length).toBe(5);
+				});
+
+				it("goes on without a token of the environment that GitHub rejects", async () => {
+					const warn = spyOn(Util, "warn");
+					const open = fakeFetch(publicRoutes());
+					const requests: string[] = [];
+					const fetch: FetchLike = async (url, init) => {
+						requests.push(url);
+						return authorization({ init }) ? new Response("", { status: 401 }) : open.fetch(url, init);
+					};
+					const source = new GitHubRegistrySource("github:acme/ig-templates", "v2", fetch, { ...credentials, fromEnvironment: true });
+
+					expect((await source.getItem("orders-grid")).files.length).toBe(2);
+					expect(requests.slice(0, 2)).toEqual([tree, tree]);
+					expect(open.requests.some(x => authorization(x))).toBeFalse();
+					expect(warn).toHaveBeenCalledTimes(1);
+					expect(warn.calls.argsFor(0)[0]).toContain("GH_TOKEN");
+					expect(warn.calls.argsFor(0)[0]).not.toContain("s3cret");
+				});
+
+				it("stops when the token of the registry's own entry is rejected", async () => {
+					const warn = spyOn(Util, "warn");
+					const requests: string[] = [];
+					const fetch: FetchLike = async url => { requests.push(url); return new Response("", { status: 401 }); };
+					const error = await rejection(new GitHubRegistrySource("github:acme/ig-templates", "v2", fetch, credentials).getItem("orders-grid"));
+
+					expect(error.code).toBe("unauthorized");
+					expect(error.message).toContain("refused the credentials");
+					expect(error.message).not.toContain("s3cret");
+					expect(requests).toEqual([tree]);
+					expect(warn).not.toHaveBeenCalled();
+				});
 			});
 		});
 	});

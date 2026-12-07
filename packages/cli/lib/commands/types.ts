@@ -40,6 +40,7 @@ export interface PositionalArgs {
 
 	/** Branch or tag of a GitHub registry. */
 	ref?: string;
+	header?: string | string[];
 
 	/** Port to run the generated app on. */
 	port?: number;
