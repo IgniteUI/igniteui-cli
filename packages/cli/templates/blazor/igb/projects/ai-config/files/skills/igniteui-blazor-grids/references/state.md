@@ -1,42 +1,29 @@
 # State Persistence
 
-> **Part of the [`igniteui-blazor-grids`](../SKILL.md) skill hub.**
-> For grid setup and column configuration — see [`structure.md`](./structure.md).
+`IgbGridState` saves and restores the full grid state — sorting, filtering, advanced filtering, grouping, paging, selection, row expansion, and column order/width/visibility/pinning — as a JSON string. Available on `IgbGrid`, `IgbTreeGrid`, `IgbHierarchicalGrid`, and `IgbPivotGrid`; not on `IgbGridLite`.
 
-## Contents
+It is a **child component of the grid**, and `PrimaryKey` must be set for selection and row state to round-trip.
 
-- [State Persistence](#state-persistence)
-- [Key Rules](#key-rules)
-
----
-
-## State Persistence
-
-Save and restore the full grid state (sorting, filtering, grouping, paging, selection, column order, column widths, column visibility, pinning) to survive page reloads, navigation, or user sessions.
-
-### Save state
+## Save and restore
 
 ```razor
 @inject IJSRuntime JS
 
 <IgbGrid @ref="grid" Data="data" PrimaryKey="Id" AutoGenerate="false"
-         Width="100%" Height="500px">
+         Width="100%" Height="500px" Rendered="OnGridRendered">
+    <IgbGridState @ref="gridState" />
     <IgbColumn Field="Name" Sortable="true" Filterable="true" />
     <IgbColumn Field="Department" Sortable="true" Groupable="true" />
-    <IgbColumn Field="Salary" DataType="GridColumnDataType.Currency" HasSummary="true" />
     <IgbPaginator PerPage="10" />
 </IgbGrid>
 
-<IgbButton @onclick="SaveState">Save State</IgbButton>
-<IgbButton @onclick="RestoreState">Restore State</IgbButton>
-
 @code {
     private IgbGrid grid = default!;
+    private IgbGridState gridState = default!;
 
     private async Task SaveState()
     {
-        var state = await grid.GetStateAsync();
-        var json = state.ToJson();
+        var json = await gridState.GetStateAsStringAsync(Array.Empty<string>());
         await JS.InvokeVoidAsync("localStorage.setItem", "gridState", json);
     }
 
@@ -44,117 +31,51 @@ Save and restore the full grid state (sorting, filtering, grouping, paging, sele
     {
         var json = await JS.InvokeAsync<string>("localStorage.getItem", "gridState");
         if (!string.IsNullOrEmpty(json))
-        {
-            var state = IgbGridState.FromJson(json);
-            await grid.SetStateAsync(state);
-        }
+            await gridState.ApplyStateFromStringAsync(json, Array.Empty<string>());
     }
+
+    private async Task OnGridRendered() => await RestoreState();
 }
 ```
 
-### What state includes
+**Restore only after the grid has rendered** — the `Rendered` event is the right hook; `ApplyStateFromStringAsync` from `OnInitialized` will not work.
 
-| State Category | Properties Saved |
-|---|---|
-| Columns | Order, width, visibility, pinned, data type |
-| Sorting | Active sort expressions and directions |
-| Filtering | Active filter expressions |
-| Grouping | Active group-by expressions (IgbGrid only) |
-| Paging | Current page, page size |
-| Selection | Selected rows, selected cells, selected columns |
-| Advanced Filtering | Advanced filtering expressions tree |
-| Row expansion | Expanded row IDs (Tree Grid, Hierarchical Grid) |
-| Column moving | Column positions after user reordering |
+The same JSON goes to a server just as easily — swap `localStorage` for an API call in `SaveState` / `RestoreState`.
 
-### Auto-save on navigation
+## Selective state
 
-```razor
-@implements IAsyncDisposable
-
-<IgbGrid @ref="grid" Data="data" PrimaryKey="Id">
-    ...
-</IgbGrid>
-
-@code {
-    private IgbGrid grid = default!;
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (firstRender)
-        {
-            await RestoreState();
-        }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        await SaveState();
-    }
-
-    private async Task SaveState()
-    {
-        var state = await grid.GetStateAsync();
-        await JS.InvokeVoidAsync("localStorage.setItem", "gridState", state.ToJson());
-    }
-
-    private async Task RestoreState()
-    {
-        var json = await JS.InvokeAsync<string>("localStorage.getItem", "gridState");
-        if (!string.IsNullOrEmpty(json))
-        {
-            await grid.SetStateAsync(IgbGridState.FromJson(json));
-        }
-    }
-}
-```
-
-### Selective state save/restore
-
-Save only specific parts of the state:
+Both methods take an array of feature names. Empty means every feature:
 
 ```razor
 @code {
-    private async Task SaveSortingOnly()
-    {
-        var state = await grid.GetStateAsync(new IgbGridStateOptions
-        {
-            Sorting = true,
-            Filtering = false,
-            Paging = false,
-            Selection = false,
-            Columns = false
-        });
-        await JS.InvokeVoidAsync("localStorage.setItem", "gridSorting", state.ToJson());
-    }
+    private Task<string> SaveSortingOnly()
+        => gridState.GetStateAsStringAsync(new[] { "sorting", "filtering" });
 }
 ```
 
-### State with server storage
+To exclude features from tracking altogether, set `Options`:
 
 ```razor
-@code {
-    private async Task SaveToServer()
-    {
-        var state = await grid.GetStateAsync();
-        var json = state.ToJson();
-        await UserPreferencesApi.SaveGridStateAsync(userId, "employeesGrid", json);
-    }
+<IgbGridState @ref="gridState" Options="@stateOptions" />
 
-    private async Task LoadFromServer()
+@code {
+    private IgbGridState gridState = default!;
+    private readonly IgbGridStateOptions stateOptions = new()
     {
-        var json = await UserPreferencesApi.GetGridStateAsync(userId, "employeesGrid");
-        if (!string.IsNullOrEmpty(json))
-        {
-            await grid.SetStateAsync(IgbGridState.FromJson(json));
-        }
-    }
+        CellSelection = false,
+        Sorting = false
+    };
 }
 ```
 
----
+## Auto-save on navigation
 
-## Key Rules
+```razor
+@implements IDisposable
 
-1. **`PrimaryKey` must be set on the grid** for state persistence to work reliably (especially for selection and row pinning).
-2. **State serialization is JSON** - `GetStateAsync()` returns an object that can be serialized with `ToJson()`.
-3. **Restore state in `OnAfterRenderAsync`** - the grid must be rendered before you can call `SetStateAsync`.
+@code {
+    void IDisposable.Dispose() => _ = SaveState();
+}
+```
+
+Combine with `Rendered` for restore, as above, so state survives navigation away and back.

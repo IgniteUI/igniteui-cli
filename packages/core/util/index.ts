@@ -1,5 +1,6 @@
 export * from './ai-skills';
 export * from './detect-framework';
+export * from './gh-skill-metadata';
 export * from './GoogleAnalytics';
 export * from './mcp-config';
 export * from './Util';

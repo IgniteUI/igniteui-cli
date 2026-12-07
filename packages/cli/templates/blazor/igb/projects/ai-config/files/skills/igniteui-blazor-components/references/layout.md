@@ -1,120 +1,64 @@
 # Layout & Navigation Components
 
-> **Part of the [`igniteui-blazor-components`](../SKILL.md) skill hub.**
-> For project setup and module registration - see [`setup.md`](./setup.md).
+Module for every component below is `Igb<Name>Module`. `IgbExpansionPanel` ships inside `IgbAccordionModule`; `IgbNavDrawerHeaderItem` and `IgbTreeItem` have their own modules.
 
-## Contents
-
-- [Tabs](#tabs)
-- [Stepper](#stepper)
-- [Accordion & Expansion Panel](#accordion--expansion-panel)
-- [Navbar](#navbar)
-- [Navigation Drawer](#navigation-drawer)
-- [Tree](#tree)
-- [Key Rules](#key-rules)
-
----
-
-## Overview
-This reference gives high-level guidance on layout and navigation components, their key features, and common API members. For detailed documentation, call `get_doc` from `igniteui-cli`; use `search_api` and `get_api_reference` for Blazor API details.
+**Async vs sync methods.** Every method exists as `XAsync()` and a sync twin `X()`. Use the `Async` form: the sync twin needs `IJSInProcessRuntime` and throws `InvalidOperationException` on Blazor Server. It only works in WebAssembly and MAUI WebView.
 
 ## Tabs
 
-> **Docs:** [Tabs](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/layouts/tabs)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbTabsModule));
-```
-
 ```razor
-<IgbTabs>
-    <IgbTab Label="Tab 1">
-      <span>Content for tab 1</span>
+<IgbTabs @ref="TabsRef" Alignment="TabsAlignment.Start" Change="OnTabChange">
+    <IgbTab Label="Overview">
+        <span>Content for the first tab</span>
     </IgbTab>
-    <IgbTab Label="Tab 2">
-      <span>Content for tab 2</span>
+    <IgbTab Label="Details" Selected="true">
+        <span>Content for the second tab</span>
     </IgbTab>
     <IgbTab>
-      <div slot="label">Tab 3</div>
-      <span>Content for tab 3</span>
+        <IgbIcon slot="label" IconName="home" Collection="material" />
+        <span>Content for the third tab</span>
     </IgbTab>
 </IgbTabs>
-```
-Tab text can be set either as simple string using the `Label` property or by assigning children to the `label` slot. Any remaining children in the default slot are rendered as the tab content.
 
-For icon tabs, use the `label` slot inside `IgbTab`:
-
-```razor
-<IgbTab>
-    <IgbIcon slot="label" IconName="home" Collection="material" />
-    Home
-</IgbTab>
+@code {
+    IgbTabs TabsRef { get; set; } = default!;
+    void OnTabChange(IgbTabComponentEventArgs e) { }
+}
 ```
 
-Key attributes on `IgbTabs`: `Alignment` (`TabsAlignment.Start` / `End` / `Center` / `Justify`), `Activation` (`TabsActivation.Auto` / `Manual`). On `IgbTab`: `Label`, `Disabled`, `Selected`.
-
-Events on `IgbTabs`: `Change` - fires when the selected tab changes.
-
-CSS parts: `headers`, `headers-content`, `headers-wrapper`, `header`, `selected-indicator`, `content`.
-
----
+Tab headers come from the `Label` string or from children in the `label` slot; everything left in the default slot is the panel body. There is **no** `IgbTabPanel` component. `IgbTab` has `Label`, `Selected`, `Disabled`. `IgbTabs` has `Alignment`, `Activation`, `SelectAsync(id)`, `GetSelectedAsync()`.
 
 ## Stepper
 
-> **Docs:** [Stepper](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/layouts/stepper)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbStepperModule));
-```
-
 ```razor
-<IgbStepper Linear="true" Orientation="StepperOrientation.Horizontal" @ref="StepperRef">
+<IgbStepper @ref="StepperRef" Linear="true" Orientation="StepperOrientation.Horizontal">
     <IgbStep>
         <span slot="title">Personal Info</span>
-        <!-- step content -->
         <IgbInput Label="Name" />
     </IgbStep>
-    <IgbStep>
+    <IgbStep Optional="true">
         <span slot="title">Address</span>
-        <!-- step content -->
     </IgbStep>
     <IgbStep>
         <span slot="title">Confirm</span>
-        <!-- step content -->
     </IgbStep>
 </IgbStepper>
 
 @code {
-    IgbStepper StepperRef { get; set; }
-
-    void GoNext() => StepperRef.Next();
-    void GoPrev() => StepperRef.Prev();
+    IgbStepper StepperRef { get; set; } = default!;
+    Task GoNext() => StepperRef.NextAsync();
+    Task GoPrev() => StepperRef.PrevAsync();
 }
 ```
 
-Key attributes on `IgbStepper`: `Linear` (prevents skipping steps), `Orientation` (`StepperOrientation.Horizontal` / `Vertical`), `StepType` (`StepperStepType.Indicator` / `Title` / `Full`), `TitlePosition` (`StepperTitlePosition.Bottom` / `Top` / `End` / `Start`), `HorizontalAnimation`, `VerticalAnimation`, `AnimationDuration`.
+`IgbStepper`: `Linear`, `Orientation`, `StepType`, `TitlePosition`, `ContentTop`, `NextAsync()`, `PrevAsync()`, `NavigateToAsync(index)`, `ResetAsync()`, `ActiveStepChanging` / `ActiveStepChanged`.
+`IgbStep`: `Active`, `Complete`, `Optional`, `Invalid`, `Disabled`, plus `title`, `subtitle`, `indicator` slots.
 
-Key attributes on `IgbStep`: `Complete`, `Optional`, `Disabled`, `Invalid`, `Active`.
-
-Slots on `IgbStep`: `indicator` (custom icon/number), `title`, `subtitle`.
-
-Methods on `IgbStepper`: `Next()`, `Prev()`, `NavigateTo(index)`, `Reset()`.
-
-Events: `ActiveStepChanging` (cancellable), `ActiveStepChanged`.
-
----
+`Linear="true"` blocks skipping ahead — omit it when free navigation is intended.
 
 ## Accordion & Expansion Panel
 
-> **Docs:** [Accordion](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/layouts/accordion), [Expansion Panel](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/layouts/expansion-panel)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbAccordionModule));
-// IgbExpansionPanel is included in IgbAccordionModule
-```
-
 ```razor
-<!-- Accordion (wraps multiple expansion panels) -->
 <IgbAccordion SingleExpand="true">
     <IgbExpansionPanel>
         <span slot="title">Section 1</span>
@@ -127,175 +71,103 @@ builder.Services.AddIgniteUIBlazor(typeof(IgbAccordionModule));
     </IgbExpansionPanel>
 </IgbAccordion>
 
-<!-- Standalone expansion panel -->
-<IgbExpansionPanel @ref="PanelRef">
-    <span slot="title">Details</span>
-    <p>Expanded content here.</p>
-</IgbExpansionPanel>
-
 @code {
-    IgbExpansionPanel PanelRef { get; set; }
-    void Toggle() => PanelRef.Toggle();
+    IgbExpansionPanel PanelRef { get; set; } = default!;
+    Task Toggle() => PanelRef.ToggleAsync();   // Task<bool>
 }
 ```
 
-Key attributes on `IgbAccordion`: `SingleExpand` (only one panel open at a time). On `IgbExpansionPanel`: `Open`, `Disabled`.
-
-Slots on `IgbExpansionPanel`: `title`, `subtitle`, `indicator` (custom expand icon).
-
-Events on `IgbExpansionPanel`: `Opening` (cancellable), `Opened`, `Closing` (cancellable), `Closed`.
-
-Methods: `Show()`, `Hide()`, `Toggle()`.
-
----
+`IgbAccordion`: `SingleExpand` (closing others on open — the usual case), `ShowAllAsync()`, `HideAllAsync()`, and `Opening` / `Opened` / `Closing` / `Closed` carrying `IgbExpansionPanelComponentEventArgs`.
+`IgbExpansionPanel`: `Open`, `Disabled`, `IndicatorPosition`, `ShowAsync()` / `HideAsync()` / `ToggleAsync()` (all `Task<bool>`). It works standalone as well as inside an accordion.
 
 ## Navbar
 
-> **Docs:** [Navbar](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/menus/navbar)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbNavbarModule));
-```
-
 ```razor
 <IgbNavbar>
-    <IgbIconButton slot="start" IconName="menu" Collection="material" @onclick="() => DrawerRef.Toggle()" />
+    <IgbIconButton slot="start" IconName="menu" Collection="material" @onclick="ToggleDrawer" />
     <h3>My Application</h3>
     <IgbIconButton slot="end" IconName="search" Collection="material" />
-    <IgbIconButton slot="end" IconName="more_vert" Collection="material" />
 </IgbNavbar>
 ```
 
-Slots: `start` (left content, e.g., menu button), `end` (right content, e.g., action icons). The default slot is used for the title.
+Purely slot-driven: `start`, default (title), `end`. Icons must be registered before they display — see [`data-display.md`](./data-display.md).
 
-CSS parts: `base`, `start`, `middle`, `end`.
+## Breadcrumbs
 
-Required theme CSS:
-
-```html
-<link href="_content/IgniteUI.Blazor/themes/light/bootstrap.css" rel="stylesheet" />
+```razor
+<nav aria-label="Breadcrumb">
+    <IgbBreadcrumbs Separator="chevron_right">
+        <IgbBreadcrumb><a href="/">Home</a></IgbBreadcrumb>
+        <IgbBreadcrumb><a href="/products">Products</a></IgbBreadcrumb>
+        <IgbBreadcrumb Current="true"><a href="/products/laptop">Laptop</a></IgbBreadcrumb>
+    </IgbBreadcrumbs>
+</nav>
 ```
 
-> **AGENT INSTRUCTION:** Register icons used by `IgbNavbar` and `IgbIconButton` before relying on them in samples. Call `await iconRef.EnsureReady()` before `RegisterIconAsync()` or `RegisterIconFromTextAsync()`.
-
----
+`IgbBreadcrumbs` is the ARIA `list`; wrap it in `<nav aria-label="...">` — the label belongs on the landmark, not on the list. `Separator` is an icon name from the built-in `default` collection (`tree_expand` when unset, e.g. `chevron_right`, `arrow_next`), and no icon registration is needed for those. Each `IgbBreadcrumb` takes its content, usually an anchor, in the default slot, plus `prefix` / `suffix` slots and a `separator` slot that replaces the icon after that one item. `Current` sets `aria-current="page"`; `Disabled` sets `aria-disabled` and takes the slotted link out of the tab sequence. There are no events — handle navigation on the anchors.
 
 ## Navigation Drawer
 
-> **Docs:** [Navigation Drawer](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/menus/navigation-drawer)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(
-    typeof(IgbNavDrawerModule),
-    typeof(IgbNavDrawerItemModule),
-    typeof(IgbNavDrawerHeaderItemModule)
-);
-```
-
 ```razor
-<IgbNavDrawer @ref="DrawerRef" Open="true">
+<IgbNavDrawer @ref="DrawerRef" Open="true" Position="NavDrawerPosition.Start">
     <IgbNavDrawerHeaderItem>My App</IgbNavDrawerHeaderItem>
 
     <IgbNavDrawerItem @ref="HomeItem" @onclick="() => Activate(HomeItem)">
         <IgbIcon slot="icon" IconName="home" Collection="material" />
         <span slot="content">Home</span>
     </IgbNavDrawerItem>
-
     <IgbNavDrawerItem @ref="SearchItem" @onclick="() => Activate(SearchItem)">
         <IgbIcon slot="icon" IconName="search" Collection="material" />
         <span slot="content">Search</span>
     </IgbNavDrawerItem>
-</IgbNavDrawer>
 
-<IgbIconButton IconName="menu" Collection="material" @onclick="() => DrawerRef.Toggle()" />
-
-@code {
-    IgbNavDrawer DrawerRef { get; set; }
-    IgbNavDrawerItem HomeItem { get; set; }
-    IgbNavDrawerItem SearchItem { get; set; }
-
-    List<IgbNavDrawerItem> AllItems => new() { HomeItem, SearchItem };
-
-    void Activate(IgbNavDrawerItem item)
-    {
-        item.Active = true;
-        foreach (var i in AllItems.Where(x => x != item))
-            i.Active = false;
-    }
-}
-```
-
-Navbar integration:
-
-```razor
-<IgbNavbar>
-    <IgbIconButton slot="start" IconName="menu" Collection="material" @onclick="() => DrawerRef.Show()" />
-    <span>Home</span>
-</IgbNavbar>
-
-<IgbNavDrawer @ref="DrawerRef" Open="true" Position="NavDrawerPosition.Start">
-    <IgbNavDrawerHeaderItem>Navigation</IgbNavDrawerHeaderItem>
-
-    <IgbNavDrawerItem @ref="HomeItem" @onclick="() => Activate(HomeItem)">
-        <IgbIcon slot="icon" IconName="home" Collection="material" />
-        <span slot="content">Home</span>
-    </IgbNavDrawerItem>
-
-    <IgbNavDrawerItem @ref="SearchItem" @onclick="() => Activate(SearchItem)">
-        <IgbIcon slot="icon" IconName="search" Collection="material" />
-        <span slot="content">Search</span>
-    </IgbNavDrawerItem>
-</IgbNavDrawer>
-```
-
-Mini variant:
-
-```razor
-<IgbNavDrawer @ref="DrawerRef" Open="true">
-    <IgbNavDrawerHeaderItem>Navigation</IgbNavDrawerHeaderItem>
-
-    <IgbNavDrawerItem>
-        <IgbIcon slot="icon" IconName="home" Collection="material" />
-        <span slot="content">Home</span>
-    </IgbNavDrawerItem>
-
+    @* optional icon-only collapsed state *@
     <div slot="mini">
         <IgbNavDrawerItem>
             <IgbIcon slot="icon" IconName="home" Collection="material" />
         </IgbNavDrawerItem>
     </div>
 </IgbNavDrawer>
+
+@code {
+    IgbNavDrawer DrawerRef { get; set; } = default!;
+    IgbNavDrawerItem HomeItem { get; set; } = default!;
+    IgbNavDrawerItem SearchItem { get; set; } = default!;
+
+    Task ToggleDrawer() => DrawerRef.ToggleAsync();
+
+    void Activate(IgbNavDrawerItem item)
+    {
+        HomeItem.Active = SearchItem.Active = false;
+        item.Active = true;   // no automatic selection tracking
+    }
+}
 ```
 
-Key attributes on `IgbNavDrawer`: `Open`, `Position` (`NavDrawerPosition.Start` / `End` / `Top` / `Bottom`). Use the `mini` slot to provide collapsed icon-only content.
+`IgbNavDrawer`: `Open`, `Position`, `KeepOpenOnEscape`, `ShowAsync()` / `HideAsync()` / `ToggleAsync()`, `Closing` / `Closed`. `IgbNavDrawerItem`: `Active`, `Disabled`, `icon` and `content` slots.
 
-Methods: `Show()`, `Hide()`, `Toggle()`.
+**Overlay vs pinned sidebar.** `Position` is `Start | End | Top | Bottom | Relative`. With the first four the drawer is `position: fixed` and floats over the page with a dimming overlay. **`NavDrawerPosition.Relative` makes it a pinned, in-flow sidebar**: the panel becomes `position: relative`, the overlay is hidden, and closing it slides the panel out by a negative margin instead of leaving a gap. Use that instead of overriding `::part(base)` by hand.
 
-CSS parts: `base`, `main`, `mini`.
+```razor
+<div class="app-shell">
+    <IgbNavDrawer Open="true" Position="NavDrawerPosition.Relative">...</IgbNavDrawer>
+    <main>@Body</main>
+</div>
+```
 
-> **AGENT INSTRUCTION - IgbNavDrawer shadow DOM mechanics:**
->
-> Regardless of `Open` state or `style` on the host, `::part(base)` is always rendered as `position: fixed; transform: translateX(-Npx)`. When the component considers itself closed it also sets `inert` on `::part(base)`. The host element itself contributes `width: 0` to the layout because the fixed part takes no space.
->
-> This means:
-> - `Open="true"` alone makes the panel visible but it still floats over content as an overlay.
-> - `slot="mini"` content switches the component to a collapsible expand/collapse mode with an icon-only collapsed state.
-> - To make the drawer occupy real space in the layout (pinned sidebar), the shadow DOM parts must be overridden in **global CSS** (not `.razor.css`): give the host an explicit width, override `::part(base)` to `position: relative; transform: none`, hide `::part(overlay)`, and remove the `inert` attribute via JS in `OnAfterRenderAsync`. Do **not** call `DrawerRef.Show()` in `OnAfterRenderAsync` - it throws "component not ready"; CSS handles visibility instead.
+```css
+/* global CSS or .razor.css — plain custom properties, no ::part needed */
+igc-nav-drawer { --menu-full-width: 260px; --menu-mini-width: 60px; }
+.app-shell { display: flex; height: 100vh; }
+```
 
-> **AGENT INSTRUCTION:** Icons used inside `IgbNavDrawerItem` must be registered via `IgbIcon.RegisterIconFromTextAsync()` or `RegisterIconAsync()` in `OnAfterRenderAsync(bool firstRender)` before they display. Call `await iconRef.EnsureReady()` first.
-
----
+Width comes from the `--menu-full-width` custom property (default `15rem`); the collapsed icon rail uses `--menu-mini-width`. Content in `slot="mini"` renders whenever the drawer is closed, giving an expand/collapse rail. Do not call `ShowAsync()` from `OnAfterRenderAsync` — the component is not ready yet; drive visibility with `Open`.
 
 ## Tree
 
-> **Docs:** [Tree](https://www.infragistics.com/products/ignite-ui-blazor/blazor/components/grids/tree)
-
-```csharp
-builder.Services.AddIgniteUIBlazor(typeof(IgbTreeModule));
-```
-
 ```razor
-<IgbTree Selection="TreeSelection.Multiple">
+<IgbTree Selection="TreeSelection.Multiple" SingleBranchExpand="true"
+         SelectionChanged="OnSelectionChanged">
     <IgbTreeItem Expanded="true" Label="Documents">
         <IgbTreeItem Label="Report.docx" />
         <IgbTreeItem Label="Notes.txt" />
@@ -304,19 +176,25 @@ builder.Services.AddIgniteUIBlazor(typeof(IgbTreeModule));
         <IgbTreeItem Label="archive.zip" />
     </IgbTreeItem>
 </IgbTree>
+
+@code {
+    void OnSelectionChanged(IgbTreeSelectionEventArgs e) { }
+}
 ```
 
-Key attributes on `IgbTree`: `Selection` (`TreeSelection.None` / `Multiple` / `Cascade`). On `IgbTreeItem`: `Label`, `Expanded`, `Selected`, `Disabled`, `Active`.
+`IgbTree`: `Selection` (`None | Multiple | Cascade`), `SingleBranchExpand`, `ToggleNodeOnClick`, `SelectionChanged`, `ItemExpanding` / `ItemExpanded` / `ItemCollapsing` / `ItemCollapsed`.
+`IgbTreeItem`: `Label`, `Value`, `Expanded`, `Selected`, `Active`, `Disabled`, `Loading`, `Level`, `Parent`, `ExpandAsync()` / `CollapseAsync()` / `ToggleAsync()`.
 
-Slots on `IgbTreeItem`: `label` (custom label content), `indicator` (expand/collapse icon override). Nest `IgbTreeItem` children directly inside a parent `IgbTreeItem`.
+## Splitter & Divider
 
-Events on `IgbTree`: `NodeSelectionChanging` (cancellable), `NodeSelectionChanged`, `NodeExpanded`, `NodeCollapsed`.
+```razor
+<IgbSplitter Orientation="SplitterOrientation.Horizontal" StartSize="280px" StartMinSize="180px">
+    <div slot="start">Sidebar</div>
+    <div slot="end">Content</div>
+</IgbSplitter>
 
----
+<IgbDivider LineType="DividerType.Solid" Middle="true" />
+```
 
-## Key Rules
-
-1. **Stepper with `Linear="true"` prevents users from skipping steps.** Do not set `Linear` if free navigation is intended.
-2. **Activate/deactivate `IgbNavDrawerItem` programmatically** by setting `item.Active` - there is no automatic selection tracking.
-3. **Register icons via `RegisterIconFromTextAsync` in `OnAfterRenderAsync(bool firstRender)`**, and always call `await component.EnsureReady()` first.
-4. **`IgbAccordion` with `SingleExpand="true"` closes other panels when one is opened.** This is the most common use case for accordions.
+`IgbSplitter`: `Orientation`, `StartSize` / `EndSize`, `StartMinSize` / `StartMaxSize` / `EndMinSize` / `EndMaxSize` (all CSS lengths — `280px`, `30%`), `StartCollapsed` / `EndCollapsed`, `DisableResize`, `DisableCollapse`, `HideDragHandle`, `HideCollapseButtons`, `ToggleAsync(PanePosition)`. `LayoutChanged` fires after a user resize or collapse with a full snapshot (`StartSize`, `EndSize`, `StartCollapsed`, `EndCollapsed`); `ResizeStart` / `Resizing` / `ResizeEnd` report pixel sizes during a drag.
+`IgbDivider`: `Vertical`, `Middle`, `LineType`.

@@ -1,0 +1,12 @@
+{
+  "repo": "https://github.com/IgniteUI/igniteui-angular",
+  "ref": "refs/tags/22.3.1",
+  "commit": "3196f89d263388a0a98390e20bbb1297fb34e413",
+  "skills": {
+    "igniteui-angular-components": "c8ca3fd2d7d91d844523d279736f85428ed6ded8",
+    "igniteui-angular-figma-to-app": "4a75884abadf7ef9a3f4a7a8bc0d530b64ac9e66",
+    "igniteui-angular-generate-from-image-design": "d23193064cea27c5b8cbbc711009e1672ab90a1e",
+    "igniteui-angular-grids": "079a09be06931bd65818c227c91fda75ba02791d",
+    "igniteui-angular-theming": "48e0858ca8dc08c82a020fe6b5b4fe5be0f71fb4"
+  }
+}

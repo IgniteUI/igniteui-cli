@@ -36,6 +36,23 @@ export function compareVersionNames(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
+/**
+ * The release a snapshot was generated from. The "Version:" header is the real
+ * one ("7.4.1"); the folder is only a URL segment ("7.4.0", "7.3"). Older
+ * snapshots carry no usable version at all ("latest"). A pre-release is reported
+ * as the release it leads to ("22.3.0-rc.0" → "22.3.0").
+ */
+export function snapshotVersion(content: string, folderName: string): string | undefined {
+  const header = content.match(/^Version:\s*(\S+)/m)?.[1];
+  return [header, folderName].find(v => v && /^\d/.test(v))?.replace(/-.*$/, '');
+}
+
+/** Names on the "Extends: A, B<T, U>" line that follows an entry heading. */
+export function parseExtendsLine(line: string | undefined): string[] | undefined {
+  const names = line?.match(/^Extends:\s+(.+?)\s*$/)?.[1].split(/\s*,\s*(?![^<]*>)/).filter(Boolean);
+  return names?.length ? names : undefined;
+}
+
 export class ApiDocLoader {
   private docs = new Map<string, DocEntry>();
   // Secondary index keyed by lower-cased, generic-stripped name ("blazor:igbcombo"
@@ -43,6 +60,9 @@ export class ApiDocLoader {
   private docsByBaseName = new Map<string, DocEntry>();
   // Every package a name appears in; the exact-name map keeps only the last one loaded.
   private packagesByKey = new Map<string, Set<string>>();
+  // Each package's own entry for a name, so a base type resolves inside the package that extends it.
+  private docsByPackage = new Map<string, DocEntry>();
+  private versionsByPackage = new Map<string, string>();
   private platformConfigs: PlatformConfig[];
 
   constructor(platformConfigs: PlatformConfig[]) {
@@ -116,6 +136,8 @@ export class ApiDocLoader {
         }
 
         const packageName = content.match(/^Package:\s*(\S+)/m)?.[1] ?? pkgName;
+        const packageVersion = snapshotVersion(content, versionName);
+        if (packageVersion) this.versionsByPackage.set(`${config.key}:${packageName}`, packageVersion);
 
         // Split on "### [ComponentName](url)" headings
         // Each chunk starts with the heading line and contains the member list
@@ -136,6 +158,8 @@ export class ApiDocLoader {
 
           // Extract first line of prose as summary (skip the heading itself)
           const bodyLines = chunk.split('\n').slice(1);
+          const baseNames = parseExtendsLine(bodyLines[0]);
+          if (baseNames) bodyLines.shift();
           const summaryLine = bodyLines.find(l => l.trim() && !l.startsWith('-') && !l.startsWith('#')) ?? '';
 
           // Keywords: component name parts split by camelCase
@@ -158,9 +182,15 @@ export class ApiDocLoader {
             summary: summaryLine.trim(),
             platform: config.key,
             package: packageName,
+            version: packageVersion,
+            extends: baseNames,
           };
           this.docs.set(key, entry);
           this.indexBaseName(config.key, componentName, entry);
+          const packageKey = this.packageKey(config.key, packageName, componentName);
+          if (!this.docsByPackage.has(packageKey) || stripGenerics(componentName) === componentName) {
+            this.docsByPackage.set(packageKey, entry);
+          }
           const packages = this.packagesByKey.get(key) ?? new Set<string>();
           this.packagesByKey.set(key, packages.add(packageName));
           count++;
@@ -223,6 +253,10 @@ export class ApiDocLoader {
     }
   }
 
+  private packageKey(platform: string, packageName: string | undefined, name: string): string {
+    return `${platform}:${packageName}:${stripGenerics(name).toLowerCase()}`;
+  }
+
   /**
    * Exact lookup first; then a case-insensitive, generic-stripped lookup so
    * "IgbCombo" (or "igbcombo") resolves to the indexed "IgbCombo<T>".
@@ -234,11 +268,50 @@ export class ApiDocLoader {
     );
   }
 
+  /**
+   * Every entry the given one inherits members from, nearest first. An entry lists
+   * only the inherited members whose declaring type has no entry of its own; the
+   * rest are in the entries named on its "Extends:" line, and in theirs in turn.
+   * A base is taken from the entry's own package when that package has it: another
+   * package can ship the same name with different members.
+   */
+  getBases(entry: DocEntry): DocEntry[] {
+    const bases: DocEntry[] = [];
+    const seen = new Set<DocEntry>([entry]);
+    const queue = [entry];
+    for (let current = queue.shift(); current; current = queue.shift()) {
+      for (const name of current.extends ?? []) {
+        const base =
+          this.docsByPackage.get(this.packageKey(current.platform, current.package, name)) ??
+          this.get(current.platform, name);
+        if (!base || seen.has(base)) continue;
+        seen.add(base);
+        bases.push(base);
+        queue.push(base);
+      }
+    }
+    return bases;
+  }
+
   /** All packages that ship the entry's symbol, e.g. IgbCombo → IgniteUI.Blazor and IgniteUI.Blazor.Lite. */
   getPackages(entry: DocEntry): string[] {
     const packages = this.packagesByKey.get(`${entry.platform}:${entry.component}`);
     if (packages) return [...packages];
     return entry.package ? [entry.package] : [];
+  }
+
+  /**
+   * Packages that ship the entry's symbol, each with the release its snapshot describes,
+   * e.g. ["IgniteUI.Blazor.Lite@1.0.1", "IgniteUI.Blazor@26.1.98"]. The first is the
+   * package the entry's content was read from; the others ship the same name, with a
+   * definition that can differ. A package whose snapshot names no version is listed bare.
+   */
+  getPackageVersions(entry: DocEntry): string[] {
+    const others = this.getPackages(entry).filter(pkg => pkg !== entry.package);
+    return [...(entry.package ? [entry.package] : []), ...others].map(pkg => {
+      const version = pkg === entry.package ? entry.version : this.versionsByPackage.get(`${entry.platform}:${pkg}`);
+      return version ? `${pkg}@${version}` : pkg;
+    });
   }
 
   search(options: {
