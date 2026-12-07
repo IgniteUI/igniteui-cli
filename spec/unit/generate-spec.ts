@@ -70,6 +70,7 @@ describe("Unit - Generate command", () => {
 			{
 				templateFramework: "jquery",
 				templateName: "custom-template",
+				templateId: "custom-template",
 				templateType: "js"
 			}, {});
 

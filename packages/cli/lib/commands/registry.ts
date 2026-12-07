@@ -1,7 +1,8 @@
 import {
-	Config, createRegistrySource, getConfiguredRegistries, GoogleAnalytics, isRegistryNamespace, ProjectConfig, RegistryConfigEntry,
-	RegistryError, Util
+	buildRegistry, Config, createRegistrySource, getConfiguredRegistries, GoogleAnalytics, isRegistryNamespace, ProjectConfig,
+	readRegistrySource, RegistryConfigEntry, RegistryError, RegistryProblem, resolveRegistry, Util, validateRegistry
 } from "@igniteui/cli-core";
+import * as path from "path";
 import { ArgumentsCamelCase } from "yargs";
 import { CommandType, PositionalArgs } from "./types";
 
@@ -119,6 +120,58 @@ function listHandler(): void {
 	}
 }
 
+function reportProblems(problems: RegistryProblem[]): void {
+	for (const problem of problems) {
+		fail(problem.item ? `${problem.item}: ${problem.message}` : problem.message);
+	}
+}
+
+function buildHandler(argv: ArgumentsCamelCase<PositionalArgs>): void {
+	screenview();
+	if (!argv.out === !argv.indexOnly) {
+		return fail("Choose one output: --out <folder> for a registry served over HTTPS, or --index-only for a GitHub repository.");
+	}
+	const source = path.resolve(argv.source ?? ".");
+	const { written, problems } = buildRegistry(source, argv.indexOnly ? { indexOnly: true } : { out: path.resolve(argv.out!) });
+	if (problems.length) {
+		reportProblems(problems);
+		return fail("Nothing was written.");
+	}
+	for (const file of written) {
+		Util.log(`  CREATE ${path.relative(process.cwd(), file) || file}`);
+	}
+	Util.log(argv.indexOnly
+		? "Commit registry.json with the template folders. Then add the repository: ig registry add <namespace> github:<owner>/<repository>"
+		: "Serve the folder over HTTPS. The registry address is its URL followed by /{name}.json");
+}
+
+async function validateHandler(argv: ArgumentsCamelCase<PositionalArgs>): Promise<void> {
+	screenview();
+	const target = argv.source ?? ".";
+	let count: number;
+	let problems: RegistryProblem[];
+	if (target.startsWith("@")) {
+		try {
+			({ items: count, problems } = await validateRegistry(resolveRegistry(target)));
+		} catch (error) {
+			if (error instanceof RegistryError) {
+				return fail(error.message);
+			}
+			throw error;
+		}
+	} else {
+		const source = readRegistrySource(path.resolve(target));
+		count = source.items.length + source.problems.filter(x => x.item).length;
+		problems = source.problems;
+	}
+	reportProblems(problems);
+	if (problems.length) {
+		const failed = new Set(problems.map(x => x.item)).size;
+		return fail(`${failed} of ${Math.max(count, failed)} ${count === 1 ? "template has" : "templates have"} problems.`);
+	}
+	Util.log(`${count} ${count === 1 ? "template is" : "templates are"} valid.`);
+}
+
 const command: CommandType = {
 	command: "registry",
 	describe: "Manages the template registries used by ig add (see subcommands)",
@@ -173,6 +226,43 @@ const command: CommandType = {
 					});
 				},
 				handler: removeHandler
+			})
+			.command({
+				command: "build [source]",
+				describe: "Builds a registry from a folder of template folders",
+				builder: (yargs) => {
+					return yargs
+						.positional("source", {
+							describe: "Folder with one folder per template (template.json and files/), the current one by default",
+							type: "string"
+						})
+						.option("out", {
+							describe: "Folder to write registry.json and one JSON file per template to, for serving over HTTPS",
+							type: "string",
+							requiresArg: true
+						})
+						.option("index-only", {
+							describe: "Write only registry.json into the source folder, which is what a GitHub registry needs",
+							type: "boolean"
+						})
+						.example("$0 registry build templates --out public/r", "Build the files of an HTTPS registry")
+						.example("$0 registry build --index-only", "Write the registry.json of a GitHub registry");
+				},
+				handler: buildHandler
+			})
+			.command({
+				command: "validate [source]",
+				describe: "Checks the templates of a folder or of a configured registry",
+				builder: (yargs) => {
+					return yargs
+						.positional("source", {
+							describe: "Folder of template folders, or the namespace of a registry, e.g. @acme",
+							type: "string"
+						})
+						.example("$0 registry validate templates", "Check template folders before publishing them")
+						.example("$0 registry validate @acme", "Fetch and check every template of a registry");
+				},
+				handler: validateHandler
 			})
 			.option("global", {
 				alias: "g",

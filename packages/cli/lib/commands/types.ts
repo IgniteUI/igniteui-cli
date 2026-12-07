@@ -42,6 +42,14 @@ export interface PositionalArgs {
 	ref?: string;
 	header?: string | string[];
 
+	/** Folder of template folders, for `registry build` and `registry validate`. */
+	source?: string;
+
+	/** Folder the built registry is written to. */
+	out?: string;
+
+	indexOnly?: boolean;
+
 	/** Port to run the generated app on. */
 	port?: number;
 

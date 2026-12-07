@@ -1,9 +1,10 @@
 {
-  "id": "$(templateName)",
+  "id": "$(templateId)",
   "name": "$(templateName)",
   "description": "Ignite UI for Angular template created with Ignite UI CLI",
   "framework": "$(templateFramework)",
   "projectType": "$(templateType)",
+  "version": "1.0.0",
   "components": [],
   "controlGroup": "",
   "listInCustomTemplates": true,

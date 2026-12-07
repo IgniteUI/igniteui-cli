@@ -49,6 +49,7 @@ async function handler(argv: ArgumentsCamelCase<PositionalArgs>) {
 		{
 			templateFramework: argv.framework!,
 			templateName: argv.name,
+			templateId: Util.lowerDashed(argv.name),
 			templateType: argv.type
 		},
 		{});

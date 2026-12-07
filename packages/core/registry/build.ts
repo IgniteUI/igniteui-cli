@@ -1,0 +1,255 @@
+import * as fs from "fs";
+import * as path from "path";
+import { Util } from "../util/Util";
+import { REGISTRY_ADD_FRAMEWORKS } from "./add";
+import { REGISTRY_TEMPLATE_FIELDS, REGISTRY_TEMPLATE_FILE } from "./cache";
+import { RegistryError, RegistryIndexItem, RegistryItem, RegistryItemFile, RegistrySource } from "./types";
+import { isSafeRelativePath, parseRegistryId, REGISTRY_LIMITS, validateItem } from "./validate";
+
+const FILES_FOLDER = "files";
+const INDEX_FILE = "registry.json";
+const SEARCH_DEPTH = 3;
+const BINARY_EXTENSIONS = ".png, .jpg, .jpeg, .gif, .bmp and .ico";
+
+export interface RegistryProblem {
+	/** Template folder or item id the problem is in; empty for the registry as a whole */
+	item: string;
+	message: string;
+}
+
+export interface RegistrySourceItem {
+	/** Folder of the template under the source folder, `/`-separated; empty when the source is the template */
+	folder: string;
+	item: RegistryItem;
+}
+
+export interface RegistryBuildOptions {
+	/** Folder for the HTTPS format: `registry.json` and one `<id>.json` per item */
+	out?: string;
+	/** Write only `registry.json`, into the source folder, with the folder of each item */
+	indexOnly?: boolean;
+}
+
+function templateFolders(root: string, relative = "", depth = 0): string[] {
+	const dir = path.join(root, relative);
+	if (fs.existsSync(path.join(dir, REGISTRY_TEMPLATE_FILE))) {
+		return [relative];
+	}
+	if (depth >= SEARCH_DEPTH) {
+		return [];
+	}
+	return fs.readdirSync(dir, { withFileTypes: true })
+		.filter(entry => entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules")
+		.sort((a, b) => a.name.localeCompare(b.name))
+		.flatMap(entry => templateFolders(root, relative ? `${relative}/${entry.name}` : entry.name, depth + 1));
+}
+
+function listFiles(dir: string, relative = ""): string[] {
+	if (!fs.existsSync(path.join(dir, relative))) {
+		return [];
+	}
+	return fs.readdirSync(path.join(dir, relative), { withFileTypes: true })
+		.sort((a, b) => a.name.localeCompare(b.name))
+		.flatMap(entry => {
+			const entryPath = relative ? `${relative}/${entry.name}` : entry.name;
+			return entry.isDirectory() ? listFiles(dir, entryPath) : [entryPath];
+		});
+}
+
+function isUtf8(data: Buffer): boolean {
+	try {
+		new TextDecoder("utf-8", { fatal: true }).decode(data);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function readTemplateFolder(dir: string): RegistryItem {
+	const fail = (message: string): never => { throw new RegistryError("invalid_payload", message); };
+	let meta: { [key: string]: unknown };
+	try {
+		meta = JSON.parse(fs.readFileSync(path.join(dir, REGISTRY_TEMPLATE_FILE), "utf8"));
+	} catch {
+		return fail(`${REGISTRY_TEMPLATE_FILE} is not JSON.`);
+	}
+	if (!meta || typeof meta !== "object") {
+		return fail(`${REGISTRY_TEMPLATE_FILE} is not a JSON object.`);
+	}
+	if (typeof meta.id !== "string" || !parseRegistryId(`@registry/${meta.id}`)) {
+		const suggestion = typeof meta.id === "string" ? Util.lowerDashed(meta.id).replace(/[^a-z0-9_-]/g, "") : "";
+		fail(`The "id" in ${REGISTRY_TEMPLATE_FILE} is not allowed: use lowercase letters, numbers and dashes` +
+			(parseRegistryId(`@registry/${suggestion}`) ? `, e.g. "id": "${suggestion}".` : "."));
+	}
+	if (meta.version === undefined) {
+		fail(`${REGISTRY_TEMPLATE_FILE} has no version. Add "version": "1.0.0" to it.`);
+	}
+	if (typeof meta.framework === "string" && !REGISTRY_ADD_FRAMEWORKS.includes(meta.framework)) {
+		fail(`Templates for ${meta.framework} cannot be added from a registry; the frameworks are ${REGISTRY_ADD_FRAMEWORKS.join(", ")}.`);
+	}
+
+	const filesDir = path.join(dir, FILES_FOLDER);
+	const paths = listFiles(filesDir);
+	if (paths.length > REGISTRY_LIMITS.files) {
+		throw new RegistryError("too_large", `The template has ${paths.length} files; the limit is ${REGISTRY_LIMITS.files}.`);
+	}
+	const files: RegistryItemFile[] = [];
+	for (const filePath of paths) {
+		if (!isSafeRelativePath(filePath)) {
+			fail(`${FILES_FOLDER}/${filePath} is a path that is not allowed in a registry template.`);
+		}
+		const full = path.join(filesDir, filePath);
+		if (fs.statSync(full).size > REGISTRY_LIMITS.fileBytes) {
+			throw new RegistryError("too_large", `${FILES_FOLDER}/${filePath} is larger than ${REGISTRY_LIMITS.fileBytes} bytes.`);
+		}
+		const data = fs.readFileSync(full);
+		// everything but these images is read as text when the template is added, which would damage other bytes
+		if (!Util.isImageFile(filePath) && !isUtf8(data)) {
+			fail(`${FILES_FOLDER}/${filePath} is not UTF-8 text. Only ${BINARY_EXTENSIONS} files are copied as they are.`);
+		}
+		files.push({ path: filePath, data });
+	}
+	return validateItem(meta, files, meta.id as string);
+}
+
+/** Reads every template folder (`template.json`, `files/`) under a folder with the checks `ig add` applies */
+export function readRegistrySource(source: string): { items: RegistrySourceItem[], problems: RegistryProblem[] } {
+	const items: RegistrySourceItem[] = [];
+	const problems: RegistryProblem[] = [];
+	if (!fs.existsSync(source) || !fs.statSync(source).isDirectory()) {
+		return { items, problems: [{ item: "", message: `${source} is not a folder.` }] };
+	}
+	const folders = templateFolders(source);
+	if (!folders.length) {
+		problems.push({ item: "", message: `No template folders (a ${REGISTRY_TEMPLATE_FILE} next to a ${FILES_FOLDER} folder) found in ${source}.` });
+	}
+	for (const folder of folders) {
+		try {
+			const item = readTemplateFolder(path.join(source, folder));
+			const other = items.find(x => x.item.id === item.id);
+			if (other) {
+				throw new RegistryError("invalid_payload", `The id "${item.id}" is also used by ${other.folder || "the source folder"}.`);
+			}
+			items.push({ folder, item });
+		} catch (error) {
+			if (!(error instanceof RegistryError)) {
+				throw error;
+			}
+			problems.push({ item: folder || path.basename(path.resolve(source)), message: error.message });
+		}
+	}
+	return { items, problems };
+}
+
+function indexEntry(item: RegistryItem, folder?: string): RegistryIndexItem & { type: string } {
+	return {
+		id: item.id,
+		type: "template",
+		name: item.name,
+		description: item.description,
+		framework: item.framework,
+		projectType: item.projectType,
+		version: item.version,
+		...(Object.keys(item.requires).length ? { requires: item.requires } : {}),
+		...(folder !== undefined ? { path: folder } : {})
+	};
+}
+
+/** An item as one JSON document, the form an HTTPS registry serves */
+export function registryItemDocument(item: RegistryItem): { [key: string]: unknown } {
+	const document: { [key: string]: unknown } = { type: "template" };
+	for (const field of REGISTRY_TEMPLATE_FIELDS) {
+		if (item[field] !== undefined) {
+			document[field] = item[field];
+		}
+	}
+	if (Object.keys(item.requires).length) {
+		document.requires = item.requires;
+	}
+	document.files = item.files.map(file => Util.isImageFile(file.path)
+		? { path: file.path, encoding: "base64", content: file.data.toString("base64") }
+		: { path: file.path, content: file.data.toString("utf8") });
+	return document;
+}
+
+/**
+ * Writes a registry from a folder of template folders. Nothing is written when a template has a problem.
+ * @returns the files written, or the problems
+ */
+export function buildRegistry(source: string, options: RegistryBuildOptions): { written: string[], problems: RegistryProblem[] } {
+	const { items, problems } = readRegistrySource(source);
+	if (options.indexOnly) {
+		for (const entry of items.filter(x => !isSafeRelativePath(x.folder))) {
+			problems.push({
+				item: entry.folder || entry.item.id,
+				message: entry.folder
+					? `The folder name cannot be used as a path in ${INDEX_FILE}.`
+					: `${source} is a template folder itself. Run the command on the folder above it.`
+			});
+		}
+	}
+	if (problems.length) {
+		return { written: [], problems };
+	}
+
+	const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
+	const output = new Map<string, string>();
+	if (options.indexOnly) {
+		output.set(path.join(source, INDEX_FILE), json({ items: items.map(x => indexEntry(x.item, x.folder)) }));
+	} else {
+		const out = options.out as string;
+		output.set(path.join(out, INDEX_FILE), json({ items: items.map(x => indexEntry(x.item)) }));
+		for (const { item } of items) {
+			output.set(path.join(out, `${item.id}.json`), json(registryItemDocument(item)));
+		}
+		fs.mkdirSync(out, { recursive: true });
+	}
+	for (const [file, content] of output) {
+		fs.writeFileSync(file, content);
+	}
+	return { written: [...output.keys()], problems: [] };
+}
+
+/** Fetches the index of a registry and every item it lists, with the checks `ig add` applies */
+export async function validateRegistry(registry: RegistrySource): Promise<{ items: number, problems: RegistryProblem[] }> {
+	const problems: RegistryProblem[] = [];
+	const report = (item: string, error: unknown) => {
+		if (!(error instanceof RegistryError)) {
+			throw error;
+		}
+		problems.push({
+			item,
+			message: item && error.code === "not_found" ? `Listed in the index but not served: ${error.message}` : error.message
+		});
+	};
+
+	let entries: RegistryIndexItem[];
+	try {
+		entries = (await registry.getIndex()).items;
+	} catch (error) {
+		report("", error);
+		return { items: 0, problems };
+	}
+	const seen = new Set<string>();
+	for (const entry of entries) {
+		if (seen.has(entry.id)) {
+			problems.push({ item: entry.id, message: "Listed in the index more than once." });
+			continue;
+		}
+		seen.add(entry.id);
+		try {
+			const item = await registry.getItem(entry.id);
+			for (const field of ["framework", "projectType"] as const) {
+				if (item[field] !== entry[field]) {
+					problems.push({ item: entry.id, message: `The index says ${field} "${entry[field]}", the item "${item[field]}".` });
+				}
+			}
+			if (!REGISTRY_ADD_FRAMEWORKS.includes(item.framework)) {
+				problems.push({ item: entry.id, message: `Templates for ${item.framework} cannot be added from a registry.` });
+			}
+		} catch (error) {
+			report(entry.id, error);
+		}
+	}
+	return { items: entries.length, problems };
+}

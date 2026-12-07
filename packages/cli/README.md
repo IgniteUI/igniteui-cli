@@ -156,6 +156,19 @@ Angular items list what the new component imports under `dependencies`, the way 
 ```
 Placeholders such as `<%=ClassName%>` in a file are replaced as text; template code (`<% %>`) in a registry item is never run.
 
+#### Publishing a registry
+A registry is built from a folder with one folder per template, each with a `template.json` and a `files/` folder. `ig generate template` creates such a folder:
+```bash
+ig generate template "Orders grid" --framework react --skip-config
+ig registry validate .
+```
+`ig registry validate` runs the checks `ig add` applies and lists every problem; it exits with code 1 when there is one, so it can run in CI. With a namespace (`ig registry validate @acme`) it fetches and checks every template of a configured registry.
+
+- **On GitHub:** run `ig registry build --index-only` in the folder and commit the `registry.json` it writes next to the template folders. The repository is the registry: `ig registry add @team github:acme/ig-templates`.
+- **On any HTTPS host:** run `ig registry build --out public/r` and upload the folder to static storage. It holds `registry.json` and one JSON file per template; the registry address is the folder's URL followed by `/{name}.json`.
+
+`build` writes nothing when a template has a problem. Files are published as text, except `.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp` and `.ico`, which are copied as they are; other binary files (fonts, for example) are refused. A template's `id` is lowercase letters, numbers and dashes, and it needs a `version`.
+
 ### Build and run
 ```bash
 ig build

@@ -62,6 +62,8 @@ const encodePath = (value: string) => value.split("/").map(encodeURIComponent).j
  */
 export class GitHubRegistrySource implements RegistrySource {
 	private repo: string;
+	/** Kept for the life of the source, so reading many items costs one call to the API */
+	private listing?: { commit: string, blobs: GitTreeEntry[], index: RegistryIndex };
 
 	constructor(url: string, private ref = "HEAD", private fetch?: FetchLike, private credentials?: RegistryCredentials) {
 		this.repo = url.slice(GITHUB_PREFIX.length);
@@ -94,12 +96,16 @@ export class GitHubRegistrySource implements RegistrySource {
 				throw error;
 			}
 			this.credentials = undefined;
+			this.listing = undefined;
 			Util.warn("GitHub rejected the token in GH_TOKEN or GITHUB_TOKEN. Reading the registry without it.", "yellow");
 			return read();
 		}
 	}
 
-	private async readItem(id: string): Promise<RegistryItem> {
+	private async list(): Promise<{ commit: string, blobs: GitTreeEntry[], index: RegistryIndex }> {
+		if (this.listing) {
+			return this.listing;
+		}
 		const tree = await this.tree();
 		if (!Array.isArray(tree.tree) || tree.truncated) {
 			throw new RegistryError("invalid_payload", `GitHub did not list all files of ${this.repo}; the repository is too large.`);
@@ -110,14 +116,19 @@ export class GitHubRegistrySource implements RegistrySource {
 		// everything below is read at this commit, so the listing and the files cannot differ
 		const commit = tree.sha;
 
-		const entry = validateIndex(this.parse(await this.text("registry.json", commit), "registry.json"))
-			.items.find(item => item.id === id);
+		const index = validateIndex(this.parse(await this.text("registry.json", commit), "registry.json"));
+		const blobs = (tree.tree as GitTreeEntry[]).filter(x => x && x.type === "blob" && typeof x.path === "string");
+		return this.listing = { commit, blobs, index };
+	}
+
+	private async readItem(id: string): Promise<RegistryItem> {
+		const { commit, blobs, index } = await this.list();
+		const entry = index.items.find(item => item.id === id);
 		if (!entry) {
 			throw new RegistryError("not_found", `${this.location} has no item "${id}".`);
 		}
 		const folder = entry.path ?? id;
 		const prefix = `${folder}/${FILES_FOLDER}/`;
-		const blobs = (tree.tree as GitTreeEntry[]).filter(x => x && x.type === "blob" && typeof x.path === "string");
 		if (!blobs.some(x => x.path === `${folder}/${TEMPLATE_FILE}`)) {
 			throw new RegistryError("not_found", `${this.location} has no ${folder}/${TEMPLATE_FILE}.`);
 		}

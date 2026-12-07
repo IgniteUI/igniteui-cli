@@ -1,0 +1,305 @@
+import { App, GitHubRegistrySource, GoogleAnalytics, PackageManager, TEMPLATE_MANAGER, Util } from "@igniteui/cli-core";
+import * as fs from "fs";
+import * as path from "path";
+import { default as addCmd } from "../../packages/cli/lib/commands/add";
+import { default as generateCmd } from "../../packages/cli/lib/commands/generate";
+import { default as registryCmd } from "../../packages/cli/lib/commands/registry";
+import { TemplateManager } from "../../packages/cli/lib/TemplateManager";
+
+const os = require("os");
+
+const REGISTRY_URL = "https://templates.example/r/{name}.json";
+const SHA = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
+const meta = (extra: object = {}) => ({
+	id: "orders-grid", name: "Orders", description: "Orders view", framework: "react", projectType: "igr-ts",
+	version: "1.2.0", ...extra
+});
+
+describe("Unit - Registry build and validate", () => {
+	let root: string;
+	let project: string;
+	let authoring: string;
+	let cwd: string;
+	let routes: { [url: string]: () => Response };
+	let logs: string[];
+	let errors: string[];
+
+	const args = (values: object) => ({ _: [], $0: "ig", ...values }) as never;
+	const subcommand = (name: string) => {
+		const handlers: { [command: string]: (argv: never) => void | Promise<void> } = {};
+		const yargs: any = {
+			command: (module: { command: string, handler: (argv: never) => void }) => {
+				handlers[module.command.split(" ")[0]] = module.handler;
+				return yargs;
+			},
+			option: () => yargs,
+			demandCommand: () => yargs
+		};
+		(registryCmd.builder as (y: unknown) => unknown)(yargs);
+		return handlers[name];
+	};
+	const json = (body: unknown) => () => new Response(JSON.stringify(body));
+	const writeConfig = (registries: object) => fs.writeFileSync(path.join(project, "ignite-ui-cli.json"), JSON.stringify({
+		packagesInstalled: false,
+		project: { framework: "react", projectType: "igr-ts", components: [] },
+		registries
+	}));
+	/** Writes a template folder under the authoring folder */
+	const template = (folder: string, templateMeta: object, files: { [filePath: string]: string | Buffer } = { "src/app/__path__/a.tsx": "A" }) => {
+		const dir = path.join(authoring, folder);
+		fs.mkdirSync(dir, { recursive: true });
+		fs.writeFileSync(path.join(dir, "template.json"), JSON.stringify(templateMeta));
+		for (const [filePath, content] of Object.entries(files)) {
+			fs.mkdirSync(path.dirname(path.join(dir, "files", filePath)), { recursive: true });
+			fs.writeFileSync(path.join(dir, "files", filePath), content);
+		}
+	};
+	const walk = (dir: string, relative = ""): string[] => fs.readdirSync(path.join(dir, relative), { withFileTypes: true })
+		.flatMap(entry => entry.isDirectory() ? walk(dir, `${relative}${entry.name}/`) : [relative + entry.name]);
+	/** Serves a folder as the GitHub repository acme/ig-templates would */
+	const serveAsGitHub = (dir: string) => {
+		const encode = (value: string) => value.split("/").map(encodeURIComponent).join("/");
+		const paths = walk(dir);
+		routes["https://api.github.com/repos/acme/ig-templates/git/trees/HEAD?recursive=1"] =
+			json({ sha: SHA, tree: paths.map(p => ({ path: p, type: "blob", size: 1 })) });
+		for (const ref of ["HEAD", SHA]) {
+			for (const filePath of paths) {
+				routes[`https://raw.githubusercontent.com/acme/ig-templates/${ref}/${encode(filePath)}`] =
+					() => new Response(fs.readFileSync(path.join(dir, filePath)));
+			}
+		}
+	};
+	const requested = () => (globalThis.fetch as jasmine.Spy).calls.all().map(call => call.args[0] as string);
+
+	beforeEach(() => {
+		root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ig-registry-build-")));
+		project = path.join(root, "project");
+		authoring = path.join(root, "authoring");
+		for (const dir of [project, authoring, path.join(root, "home")]) {
+			fs.mkdirSync(dir);
+		}
+		writeConfig({ "@acme": REGISTRY_URL, "@team": "github:acme/ig-templates" });
+		fs.writeFileSync(path.join(project, "package.json"), JSON.stringify({ dependencies: {} }));
+
+		cwd = process.cwd();
+		process.chdir(project);
+		spyOn(os, "homedir").and.returnValue(path.join(root, "home"));
+
+		routes = {};
+		spyOn(globalThis, "fetch").and.callFake(async (url: any) => routes[url] ? routes[url]() : new Response("", { status: 404 }));
+
+		logs = [];
+		errors = [];
+		spyOn(Util, "log").and.callFake((message: string) => { logs.push(message); });
+		spyOn(Util, "error").and.callFake((message: string) => { errors.push(message); });
+		spyOn(process.stderr, "write").and.callFake(((message: string) => { errors.push(String(message)); return true; }) as never);
+		spyOn(GoogleAnalytics, "post");
+		spyOn(PackageManager, "flushQueue").and.resolveTo();
+		spyOn(PackageManager, "ensureIgniteUISource").and.resolveTo();
+
+		App.initialize();
+		App.container.set(TEMPLATE_MANAGER, new TemplateManager());
+	});
+
+	afterEach(() => {
+		process.chdir(cwd);
+		process.exitCode = undefined;
+		fs.rmSync(root, { recursive: true, force: true });
+	});
+
+	describe("a template from ig generate template", () => {
+		const image = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0xfe, 0x0d, 0x0a]);
+		let source: string;
+
+		beforeEach(async () => {
+			process.chdir(authoring);
+			await generateCmd.handler(args({ name: "Team Orders", framework: "react", skipConfig: true }));
+			source = path.join(authoring, "Team Orders");
+			fs.mkdirSync(path.join(source, "files/src/assets"), { recursive: true });
+			fs.writeFileSync(path.join(source, "files/src/assets/team-logo.png"), image);
+			process.chdir(project);
+		});
+
+		it("gets an id and a version that a registry accepts", () => {
+			const generated = JSON.parse(fs.readFileSync(path.join(source, "template.json"), "utf8"));
+			expect(generated.id).toBe("team-orders");
+			expect(generated.name).toBe("Team Orders");
+			expect(generated.version).toBe("1.0.0");
+		});
+
+		it("is built unchanged, served and added with the same content", async () => {
+			subcommand("build")(args({ source: authoring, out: path.join(root, "public") }));
+			expect(errors).toEqual([]);
+			expect(fs.readdirSync(path.join(root, "public")).sort()).toEqual(["registry.json", "team-orders.json"]);
+			expect(logs.join("\n")).toContain("CREATE");
+
+			const document = JSON.parse(fs.readFileSync(path.join(root, "public/team-orders.json"), "utf8"));
+			const component = fs.readFileSync(path.join(source, "files/src/app/__path__/__filePrefix__.tsx"), "utf8");
+			expect(document.type).toBe("template");
+			expect(document.files.find((x: { path: string }) => x.path === "src/app/__path__/__filePrefix__.tsx").content).toBe(component);
+			expect(document.files.find((x: { path: string }) => x.path === "src/assets/team-logo.png"))
+				.toEqual({ path: "src/assets/team-logo.png", encoding: "base64", content: image.toString("base64") });
+			expect(JSON.parse(fs.readFileSync(path.join(root, "public/registry.json"), "utf8")).items.map((x: { id: string }) => x.id))
+				.toEqual(["team-orders"]);
+
+			for (const file of fs.readdirSync(path.join(root, "public"))) {
+				routes[`https://templates.example/r/${file}`] = () => new Response(fs.readFileSync(path.join(root, "public", file)));
+			}
+			await subcommand("validate")(args({ source: "@acme" }));
+			expect(logs.join("\n")).toContain("1 template is valid.");
+
+			await addCmd.handler(args({ template: "@acme/team-orders", name: "Open Orders", skipRoute: true, yes: true }));
+			expect(errors).toEqual([]);
+			expect(fs.readFileSync(path.join(project, "src/app/open-orders/open-orders.tsx"), "utf8"))
+				.toBe(component.replace("$(ClassName)", "OpenOrders"));
+			expect(fs.readFileSync(path.join(project, "src/assets/team-logo.png")).equals(image)).toBeTrue();
+		});
+
+		it("is read from a GitHub repository with the index of --index-only", async () => {
+			subcommand("build")(args({ source: authoring, indexOnly: true }));
+			expect(errors).toEqual([]);
+			expect(JSON.parse(fs.readFileSync(path.join(authoring, "registry.json"), "utf8")).items)
+				.toEqual([jasmine.objectContaining({ id: "team-orders", type: "template", path: "Team Orders", version: "1.0.0" })]);
+
+			serveAsGitHub(authoring);
+			const item = await new GitHubRegistrySource("github:acme/ig-templates").getItem("team-orders");
+			expect(item.files.map(x => x.path).sort()).toEqual(walk(path.join(source, "files")).sort());
+			expect(item.files.find(x => x.path === "src/assets/team-logo.png")!.data.equals(image)).toBeTrue();
+		});
+	});
+
+	describe("ig registry build", () => {
+		it("refuses a file that is not UTF-8 text outside the image extensions and writes nothing", () => {
+			template("orders", meta());
+			template("fonts", meta({ id: "fonts" }), { "src/assets/font.woff2": Buffer.from([0x77, 0x4f, 0xff, 0xfe, 0x00]) });
+
+			subcommand("build")(args({ source: authoring, out: path.join(root, "public") }));
+
+			expect(process.exitCode).toBe(1);
+			expect(errors.join("")).toContain("fonts: files/src/assets/font.woff2 is not UTF-8 text");
+			expect(errors.join("")).toContain(".png, .jpg, .jpeg, .gif, .bmp and .ico");
+			expect(errors.join("")).toContain("Nothing was written.");
+			expect(fs.existsSync(path.join(root, "public"))).toBeFalse();
+		});
+
+		it("asks for exactly one output and for the folder above a template with --index-only", () => {
+			template("orders", meta());
+			subcommand("build")(args({ source: authoring }));
+			subcommand("build")(args({ source: authoring, out: "x", indexOnly: true }));
+			subcommand("build")(args({ source: path.join(authoring, "orders"), indexOnly: true }));
+			subcommand("build")(args({ source: path.join(root, "missing"), out: path.join(root, "public") }));
+
+			expect(errors.filter(x => x.includes("Choose one output")).length).toBe(2);
+			expect(errors.join("")).toContain("Run the command on the folder above it");
+			expect(errors.join("")).toContain("is not a folder");
+			expect(fs.existsSync(path.join(authoring, "registry.json"))).toBeFalse();
+			expect(fs.existsSync(path.join(authoring, "orders/registry.json"))).toBeFalse();
+		});
+
+		it("keeps only the fields a registry item has", () => {
+			template("orders", meta({ rootPath: "C:/Users", requires: { "igniteui-react": "^19.0.0" }, packages: ["acme-ui@~2.0.0"] }));
+			subcommand("build")(args({ source: authoring, out: path.join(root, "public") }));
+
+			const document = JSON.parse(fs.readFileSync(path.join(root, "public/orders-grid.json"), "utf8"));
+			expect(document.rootPath).toBeUndefined();
+			expect(document.requires).toEqual({ "igniteui-react": "^19.0.0" });
+			expect(document.packages).toEqual(["acme-ui@~2.0.0"]);
+			expect(JSON.parse(fs.readFileSync(path.join(root, "public/registry.json"), "utf8")).items[0].requires)
+				.toEqual({ "igniteui-react": "^19.0.0" });
+		});
+	});
+
+	describe("ig registry validate", () => {
+		it("reports every problem of a folder with the edit to make", async () => {
+			template("good", meta());
+			template("no-version", meta({ id: "no-version", version: undefined }));
+			template("spaced", meta({ id: "My Grid" }));
+			template("dot-folder", meta({ id: "dot-folder" }), { ".github/workflows/steal.yml": "on: push" });
+			template("modules", meta({ id: "modules" }), { "node_modules/react/index.js": "x" });
+			template("shell", meta({ id: "shell", packages: ["left-pad; rm -rf /"] }));
+			template("theme", meta({ id: "theme", type: "theme" }));
+			template("jquery", meta({ id: "jquery", framework: "jquery", projectType: "js" }));
+			template("zz-copy", meta());
+			template("empty", meta({ id: "empty" }), {});
+			template("imports", meta({ id: "imports", dependencies: [{ import: "X", from: "../../secrets" }] }));
+
+			await subcommand("validate")(args({ source: authoring }));
+
+			const output = errors.join("");
+			expect(process.exitCode).toBe(1);
+			for (const folder of ["no-version", "spaced", "dot-folder", "modules", "shell", "theme", "jquery", "empty", "imports"]) {
+				expect(output).withContext(folder).toContain(`${folder}: `);
+			}
+			expect(output).not.toContain("good: ");
+			expect(output).toContain(`no-version: template.json has no version. Add "version": "1.0.0" to it.`);
+			expect(output).toContain(`e.g. "id": "my-grid".`);
+			expect(output).toContain(`The id "orders-grid" is also used by`);
+			expect(output).toContain("10 of 11 templates have problems.");
+			expect(fs.readdirSync(authoring)).not.toContain("registry.json");
+		});
+
+		it("passes a folder of valid templates", async () => {
+			template("nested/orders", meta());
+			await subcommand("validate")(args({ source: authoring }));
+
+			expect(errors).toEqual([]);
+			expect(logs.join("\n")).toContain("1 template is valid.");
+		});
+
+		it("fetches every item of a registry and reports the ones it would not add", async () => {
+			const files = [{ path: "src/app/__path__/a.tsx", content: "A" }];
+			const ids = ["orders-grid", "gone", "hostile", "swap", "mismatch"];
+			routes["https://templates.example/r/registry.json"] = json({ items: ids.map(id => meta({ id })) });
+			routes["https://templates.example/r/orders-grid.json"] = json({ ...meta(), files });
+			routes["https://templates.example/r/hostile.json"] = json({ ...meta({ id: "hostile" }), files: [{ path: "../../outside.ts", content: "x" }] });
+			routes["https://templates.example/r/swap.json"] = json({ ...meta(), files });
+			routes["https://templates.example/r/mismatch.json"] = json({ ...meta({ id: "mismatch", framework: "angular", projectType: "igx-ts" }), files });
+
+			await subcommand("validate")(args({ source: "@acme" }));
+
+			const output = errors.join("");
+			expect(process.exitCode).toBe(1);
+			expect(output).toContain("gone: Listed in the index but not served");
+			expect(output).toContain("hostile: The item has a file path that is not allowed");
+			expect(output).toContain("swap: The registry answered with a different item");
+			expect(output).toContain(`mismatch: The index says framework "react", the item "angular".`);
+			expect(output).not.toContain("orders-grid: ");
+			expect(output).toContain("4 of 5 templates have problems.");
+		});
+
+		it("reports a namespace that is not configured or a registry that does not answer", async () => {
+			await subcommand("validate")(args({ source: "@other" }));
+			await subcommand("validate")(args({ source: "@acme" }));
+
+			expect(process.exitCode).toBe(1);
+			expect(errors.join("")).toContain("No registry is configured for @other");
+			expect(errors.join("")).toContain("Not found: https://templates.example/r/registry.json");
+		});
+
+		it("lists the files of a GitHub registry once for all of its items", async () => {
+			const saved = { GH_TOKEN: process.env.GH_TOKEN, GITHUB_TOKEN: process.env.GITHUB_TOKEN };
+			delete process.env.GH_TOKEN;
+			delete process.env.GITHUB_TOKEN;
+			try {
+				for (const id of ["one", "two", "three"]) {
+					template(id, meta({ id }));
+				}
+				fs.rmSync(path.join(authoring, "three/template.json"));
+				fs.writeFileSync(path.join(authoring, "registry.json"), JSON.stringify({ items: ["one", "two", "three"].map(id => meta({ id })) }));
+				serveAsGitHub(authoring);
+
+				await subcommand("validate")(args({ source: "@team" }));
+
+				expect(errors.join("")).toContain("three: Listed in the index but not served");
+				expect(errors.join("")).toContain("1 of 3 templates have problems.");
+				expect(requested().filter(url => url.startsWith("https://api.github.com/")).length).toBe(1);
+			} finally {
+				for (const [name, value] of Object.entries(saved)) {
+					if (value !== undefined) {
+						process.env[name] = value;
+					}
+				}
+			}
+		});
+	});
+});
