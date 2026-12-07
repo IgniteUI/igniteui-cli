@@ -20,7 +20,7 @@ const AI_ROTATION: AiChoice[] = [
 	{ agents: ["none"], assistants: ["none"] },
 	{ agents: ["generic", "claude"], assistants: ["generic"] },
 	{ agents: [...AI_AGENT_CHOICES], assistants: [...AI_ASSISTANT_CHOICES] },
-	{ agents: ["copilot"], assistants: ["vscode"] }
+	{ agents: ["copilot"], assistants: ["junie"] }
 ];
 
 function selectableValues(choices: any[]): any[] {

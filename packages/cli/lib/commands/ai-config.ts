@@ -1,5 +1,5 @@
 import {
-	addMcpServers,
+	configureMcpServers,
 	AI_AGENT_LABELS,
 	AI_AGENT_CHOICES,
 	type AIAgentTarget,
@@ -12,6 +12,8 @@ import {
 	AI_ASSISTANT_MCP_CONFIGS,
 	AI_ASSISTANT_CHOICES,
 	AI_ASSISTANT_LABELS,
+	AI_ASSISTANT_ALIASES,
+	type AiCodingAssistantOption,
 	detectFramework,
 	App,
 	type BaseTemplateManager,
@@ -23,10 +25,17 @@ import {
 } from "@igniteui/cli-core";
 import { ArgumentsCamelCase, CommandModule } from "yargs";
 
-export function configureMCP(assistants: AiCodingAssistant[]): void {
-	for (const assistant of assistants) {
+/**
+ * @param assistants the `--assistants` values
+ * @returns the assistants configured
+ */
+export function configureMCP(assistants: AiCodingAssistantOption[]): AiCodingAssistant[] {
+	const { configured, notes } = configureMcpServers(assistants, "ig ai-config");
+	if (!configured.length) {
+		Util.log("No MCP configuration selected. Skipping.");
+	}
+	for (const { assistant, modified } of configured) {
 		const { mcpFilePath } = AI_ASSISTANT_MCP_CONFIGS[assistant];
-		const modified = addMcpServers(assistant);
 
 		if (!modified) {
 			Util.log(Util.greenCheck() + ` Ignite UI MCP servers already configured in ${mcpFilePath}`);
@@ -34,6 +43,8 @@ export function configureMCP(assistants: AiCodingAssistant[]): void {
 			Util.log(Util.greenCheck() + ` MCP servers configured in ${mcpFilePath}`);
 		}
 	}
+	notes.forEach(note => Util.log(note));
+	return configured.map(x => x.assistant);
 }
 
 function logFileActions(result: AISkillsCopyResult): void {
@@ -126,11 +137,13 @@ export function configureInstructions(agents: AIAgentTarget[], framework: string
 }
 
 type AIAgentOption = AIAgentTarget | "none";
-type AIAssistantOption = AiCodingAssistant | "none";
+
+/** Values `--assistants` accepts: the choices, then the aliases the prompt leaves out */
+export const AI_ASSISTANT_OPTION_CHOICES: string[] = [...AI_ASSISTANT_CHOICES, ...Object.keys(AI_ASSISTANT_ALIASES), "none"];
 
 interface ConfigureOptions {
 	agents?: AIAgentOption[];
-	assistants?: AIAssistantOption[];
+	assistants?: AiCodingAssistantOption[];
 	skills?: boolean;
 	verbose?: boolean;
 }
@@ -152,12 +165,7 @@ export async function configure(framework: string, options: ConfigureOptions = {
 	}
 
 	const resolvedAgents: AIAgentTarget[] = agents.includes("none") ? [] : agents as AIAgentTarget[];
-	const resolvedAssistants: AiCodingAssistant[] = assistants.includes("none") ? [] : assistants as AiCodingAssistant[];
-
-	if (!resolvedAssistants.length) {
-		Util.log("No MCP configuration selected. Skipping.");
-	}
-	configureMCP(resolvedAssistants);
+	const resolvedAssistants = configureMCP(assistants);
 
 	if (!resolvedAgents.length) {
 		Util.log("No AI configuration selected. Skipping.");
@@ -206,8 +214,8 @@ async function promptForAgents(): Promise<AIAgentOption[]> {
 	return selected;
 }
 
-async function promptForAssistant(): Promise<AIAssistantOption[]> {
-	let selected: AIAssistantOption[] = AI_ASSISTANT_CHECKBOX_DEFAULTS;
+async function promptForAssistant(): Promise<AiCodingAssistantOption[]> {
+	let selected: AiCodingAssistantOption[] = AI_ASSISTANT_CHECKBOX_DEFAULTS;
 	if (Util.canPrompt()) {
 		const result = await InquirerWrapper.exclusiveCheckbox({
 			message: "Which coding assistants should MCP servers be configured for?",
@@ -215,7 +223,7 @@ async function promptForAssistant(): Promise<AIAssistantOption[]> {
 			choices: AI_ASSISTANT_CHECKBOX_CHOICES,
 			exclusiveValues: ["none"]
 		});
-		selected = result as AIAssistantOption[];
+		selected = result as AiCodingAssistantOption[];
 	}
 	return selected;
 }
@@ -249,7 +257,7 @@ const command: CommandModule = {
 		})
 		.option("assistants", {
 			describe: "Coding assistant(s) to configure MCP servers for",
-			choices: [...AI_ASSISTANT_CHOICES, "none"] as string[],
+			choices: AI_ASSISTANT_OPTION_CHOICES,
 			type: "array"
 		})
 		.option("framework", {
@@ -260,7 +268,7 @@ const command: CommandModule = {
 		}),
 	async handler(argv: ArgumentsCamelCase) {
 		const agents = (argv.agents ?? []) as AIAgentOption[];
-		const assistants = (argv.assistants ?? []) as AIAssistantOption[];
+		const assistants = (argv.assistants ?? []) as AiCodingAssistantOption[];
 		GoogleAnalytics.post({
 			t: "screenview",
 			cd: "Ai Config"

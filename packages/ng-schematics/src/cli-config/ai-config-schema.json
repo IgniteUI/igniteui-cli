@@ -33,7 +33,7 @@
     },
     "assistants": {
       "type": "array",
-      "description": "Coding assistant(s) to configure MCP servers for.",
+      "description": "Coding assistant(s) to configure MCP servers for. vscode is kept for compatibility and writes .mcp.json, like generic.",
       "default": ["generic"],
       "items": {
         "type": "string",
@@ -45,8 +45,7 @@
         "multiselect": true,
         "items": [
           { "value": "none", "label": "None (skip MCP configuration)" },
-          { "value": "generic", "label": ".mcp.json (generic for Claude Code, GitHub Copilot, and other assistants)" },
-          { "value": "vscode", "label": "VS Code" },
+          { "value": "generic", "label": ".mcp.json (VS Code, Claude Code, GitHub Copilot, and other assistants)" },
           { "value": "cursor", "label": "Cursor" },
           { "value": "gemini", "label": "Gemini" },
           { "value": "junie", "label": "JetBrains Junie" }
