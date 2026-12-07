@@ -1411,8 +1411,9 @@ describe("Unit - ai-config command", () => {
 			const addNote = legacyDetail + "Run: ig ai-config --assistants generic.";
 
 			/** A file system that keeps what is written, so the note sees the .mcp.json the run wrote */
-			function memoryFs(files: Record<string, object>): Map<string, string> {
-				const contents = new Map(Object.entries(files).map(([file, content]) => [file, JSON.stringify(content)]));
+			function memoryFs(files: Record<string, object | string>): Map<string, string> {
+				const contents = new Map(Object.entries(files)
+					.map(([file, content]) => [file, typeof content === "string" ? content : JSON.stringify(content)]));
 				const mockFs = createMockFs();
 				(mockFs.fileExists as jasmine.Spy).and.callFake((p: string) => contents.has(p));
 				(mockFs.readFile as jasmine.Spy).and.callFake((p: string) => {
@@ -1462,6 +1463,17 @@ describe("Unit - ai-config command", () => {
 				await run(["cursor"]);
 
 				expect(Util.log).toHaveBeenCalledWith(addNote);
+			});
+
+			it("asks to fix the JSON of .mcp.json before adding the servers to it", async () => {
+				memoryFs({
+					".vscode/mcp.json": { servers: { [IGNITEUI_SERVER_KEY]: igniteuiCliServer } },
+					".mcp.json": `{ "mcpServers": {`
+				});
+
+				await run(["cursor"]);
+
+				expect(Util.log).toHaveBeenCalledWith(legacyDetail + "Fix the JSON in .mcp.json, then run: ig ai-config --assistants generic.");
 			});
 
 			it("says nothing when none is passed", async () => {
