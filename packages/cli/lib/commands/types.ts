@@ -26,6 +26,21 @@ export interface PositionalArgs {
 
 	skipRoute?: boolean;
 
+	/** Adds a template from a registry without asking for confirmation. */
+	yes?: boolean;
+
+	/** Namespace of a template registry (e.g. `@acme`). */
+	registry?: string;
+
+	/** Namespace of a template registry, for the `registry` subcommands. */
+	namespace?: string;
+
+	/** Registry URL. */
+	url?: string;
+
+	/** Branch or tag of a GitHub registry. */
+	ref?: string;
+
 	/** Port to run the generated app on. */
 	port?: number;
 

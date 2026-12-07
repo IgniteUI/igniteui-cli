@@ -113,7 +113,18 @@ export class Util {
 		});
 	}
 
-	public static applyConfigTransformation = (data: string, configuration: { [key: string]: string }): string => {
+	/** The files `processTemplates` would write for a template folder, in its order */
+	public static getTemplateTargetPaths(
+		sourcePath: string,
+		destinationPath: string, configuration: { [key: string]: string },
+		delimiters: TemplateDelimiters): string[] {
+
+		const pathConfig = Util.applyDelimiters(configuration, delimiters.path || defaultDelimiters.path);
+		return glob.sync("**/*", { cwd: sourcePath.replace(/\\/g, "/"), nodir: true })
+			.map(filePath => Util.applyConfigTransformation(path.join(destinationPath, filePath), pathConfig));
+	}
+
+	public static applyConfigTransformation =(data: string, configuration: { [key: string]: string }): string => {
 		let key;
 		for (key in configuration) {
 			data = data.replace(new RegExp(Util.escapeRegExp(key), "g"), configuration[key]);
@@ -297,8 +308,8 @@ export class Util {
 			const targetHasThisKey = target.hasOwnProperty(key);
 
 			if (typeof source[key] === "object" && !sourceKeyIsArray) {
-				// object value:
-				if (!targetHasThisKey) {
+				// object value, which also replaces a primitive of the same key:
+				if (!targetHasThisKey || typeof target[key] !== "object" || target[key] === null) {
 					target[key] = {};
 				}
 				this.merge(target[key], source[key]);

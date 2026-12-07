@@ -103,6 +103,15 @@ export abstract class BaseTemplateManager {
 	 */
 	protected abstract loadFromConfig(filePath: string): Template | null;
 
+	/**
+	 * Loads a template that `writeRegistryItemToCache` wrote. It is not added to a project library.
+	 * @param templateDir Folder with the item's template.json and files
+	 * @returns null when the manager can't load registry templates or the item's framework is not supported
+	 */
+	public loadRegistryTemplate(_templateDir: string): Template | null {
+		return null;
+	}
+
 	/** Read config and load custom templates based on type */
 	private loadExternalTemplates() {
 		let entries: string[];

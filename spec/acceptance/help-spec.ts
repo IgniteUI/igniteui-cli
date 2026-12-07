@@ -31,6 +31,7 @@ describe("Help command", () => {
 		ig mcp                    Starts the Ignite UI MCP server for AI assistant integration
 		ig ai-config              Configures Ignite UI AI tooling (MCP servers, AI coding skills and instructions)
 		ig doctor                 Checks the environment and the current project for common problems
+		ig registry               Manages the template registries used by ig add (see subcommands)
 
 	  Options:
 		-v, --version  Show current Ignite UI CLI version                    [boolean]

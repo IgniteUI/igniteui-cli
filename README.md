@@ -141,6 +141,34 @@ For full list of supported templates in the current project you can simply run [
 ig list
 ```
 
+#### Adding templates from a registry
+A team can keep its own view templates in a registry and add them like the built-in ones. A registry is either a public GitHub repository or any HTTPS host. Give it a namespace once:
+```bash
+ig registry add @acme https://templates.acme.com/r/{name}.json
+ig registry add @team github:acme/ig-templates --ref v2
+```
+Then list its templates and add one by `@namespace/template`:
+```bash
+ig list --registry @acme
+ig add @acme/orders-grid orders
+```
+`ig add` shows where the template comes from, the files it creates and the packages it installs, and asks before writing anything. Pass `--yes` to skip the question, which is required where the CLI cannot ask (CI, scripts, AI agents). A template can only create new files inside the project; dot files and folders and `node_modules` are refused.
+
+Registries are stored under `registries` in `ignite-ui-cli.json`; `ig registry add --global` keeps them for every project, and `ig registry list` and `ig registry remove <namespace>` manage them. Templates from a registry are supported in React and Web Components projects. Registries are public for now: no credentials are sent.
+
+A GitHub registry has a `registry.json` at its root and one template folder per item (`template.json` and `files/`, the layout `ig generate template` creates). An HTTPS registry serves `registry.json` and one JSON file per item, each at the URL with `{name}` replaced:
+```json
+{ "items": [{ "id": "orders-grid", "name": "Orders grid", "description": "Orders with filtering", "framework": "react", "projectType": "igr-ts", "version": "1.2.0" }] }
+```
+```json
+{
+  "id": "orders-grid", "name": "Orders grid", "framework": "react", "projectType": "igr-ts", "version": "1.2.0",
+  "packages": ["igniteui-react-grids"],
+  "files": [{ "path": "src/app/__path__/__filePrefix__.tsx", "content": "..." }]
+}
+```
+Binary files set `"encoding": "base64"`. In a GitHub `registry.json` an item may name its folder with `path`; the folder is the `id` otherwise.
+
 ### Build and run
 ```bash
 ig build

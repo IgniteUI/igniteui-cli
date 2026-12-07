@@ -1,0 +1,150 @@
+import {
+	Config, createRegistrySource, getConfiguredRegistries, GoogleAnalytics, isRegistryNamespace, ProjectConfig, RegistryConfigEntry,
+	RegistryError, Util
+} from "@igniteui/cli-core";
+import { ArgumentsCamelCase } from "yargs";
+import { CommandType, PositionalArgs } from "./types";
+
+function fail(message: string): void {
+	// not Util.error: it sends the message, here with namespaces and addresses, to analytics
+	process.stderr.write(Util.color(message, "red") + "\n");
+	process.exitCode = 1;
+}
+
+/** The config file a subcommand changes, or null after reporting why there is none */
+function editableConfig(global: boolean): Config | null {
+	if (global) {
+		return ProjectConfig.globalConfig();
+	}
+	if (!ProjectConfig.hasLocalConfig()) {
+		fail("No configuration file found in this folder! Use --global to change the registries of every project.");
+		return null;
+	}
+	return ProjectConfig.localConfig();
+}
+
+function describe(entry: RegistryConfigEntry): string {
+	try {
+		return createRegistrySource(entry).location;
+	} catch {
+		return `${typeof entry === "string" ? entry : JSON.stringify(entry)} (not valid)`;
+	}
+}
+
+function screenview() {
+	GoogleAnalytics.post({
+		t: "screenview",
+		cd: "Registry"
+	});
+}
+
+function addHandler(argv: ArgumentsCamelCase<PositionalArgs>): void {
+	screenview();
+	const namespace = argv.namespace!;
+	if (!isRegistryNamespace(namespace)) {
+		return fail(`"${namespace}" is not a registry namespace. Use @ and lowercase letters, numbers or dashes, e.g. @acme.`);
+	}
+	const entry: RegistryConfigEntry = argv.ref ? { url: argv.url!, ref: argv.ref } : argv.url!;
+	let location: string;
+	try {
+		location = createRegistrySource(entry).location;
+	} catch (error) {
+		if (error instanceof RegistryError) {
+			return fail(error.message);
+		}
+		throw error;
+	}
+
+	const config = editableConfig(!!argv.global);
+	if (!config) {
+		return;
+	}
+	config.registries = { ...config.registries, [namespace]: entry };
+	ProjectConfig.setConfig(config, !!argv.global);
+	Util.log(`Registry ${namespace} set to ${location}.`);
+	Util.log(`List its templates with: ig list --registry ${namespace}`);
+}
+
+function removeHandler(argv: ArgumentsCamelCase<PositionalArgs>): void {
+	screenview();
+	const namespace = argv.namespace!;
+	const config = editableConfig(!!argv.global);
+	if (!config) {
+		return;
+	}
+	if (!config.registries || !(namespace in config.registries)) {
+		return fail(`No registry ${namespace} in the ${argv.global ? "global" : "project"} configuration.`);
+	}
+	delete config.registries[namespace];
+	ProjectConfig.setConfig(config, !!argv.global);
+	Util.log(`Registry ${namespace} removed.`);
+}
+
+function listHandler(): void {
+	screenview();
+	const registries = getConfiguredRegistries();
+	if (!registries.length) {
+		return Util.log("No template registries are configured. Add one with: ig registry add <namespace> <url>");
+	}
+	const length = Math.max(...registries.map(x => x.namespace.length));
+	for (const registry of registries) {
+		Util.log(`${registry.namespace.padEnd(length + 3)}${describe(registry.entry)}  (${registry.scope})`);
+	}
+}
+
+const command: CommandType = {
+	command: "registry",
+	describe: "Manages the template registries used by ig add (see subcommands)",
+	builder: (yargs) => {
+		return yargs
+			.command({
+				command: "add <namespace> <url>",
+				describe: "Adds or replaces a template registry",
+				builder: (yargs) => {
+					return yargs
+						.positional("namespace", {
+							describe: "Name to use the registry by, e.g. @acme",
+							type: "string"
+						})
+						.positional("url", {
+							describe: "HTTPS URL with a {name} placeholder, or github:owner/repository",
+							type: "string"
+						})
+						.option("ref", {
+							describe: "Branch or tag to read a GitHub registry at",
+							type: "string",
+							requiresArg: true
+						})
+						.example("$0 registry add @acme https://templates.acme.com/r/{name}.json", "Add a registry served over HTTPS")
+						.example("$0 registry add @team github:acme/ig-templates --ref v2", "Add a public GitHub repository at a tag");
+				},
+				handler: addHandler
+			})
+			.command({
+				command: "list",
+				describe: "Lists the configured template registries",
+				handler: listHandler
+			})
+			.command({
+				command: "remove <namespace>",
+				describe: "Removes a template registry",
+				builder: (yargs) => {
+					return yargs.positional("namespace", {
+						describe: "Namespace of the registry to remove",
+						type: "string"
+					});
+				},
+				handler: removeHandler
+			})
+			.option("global", {
+				alias: "g",
+				type: "boolean",
+				global: true,
+				describe: "Use the global configuration"
+			})
+			.demandCommand(1, "Please select command");
+	},
+	handler() {} // part of the CommandModule interface
+};
+
+export default command;
