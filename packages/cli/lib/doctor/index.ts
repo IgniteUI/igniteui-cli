@@ -4,6 +4,7 @@ import { aiChecks } from "./ai";
 import { environmentChecks } from "./environment";
 import { feedChecks } from "./feed";
 import { projectChecks } from "./project";
+import { registryChecks } from "./registries";
 import { CheckResult, DoctorContext } from "./types";
 import { allDependencies, IGNITEUI_PACKAGE } from "./util";
 
@@ -44,6 +45,7 @@ export async function runDoctor(offline: boolean): Promise<CheckResult[]> {
 		environmentChecks(context),
 		projectChecks(context),
 		feedChecks(context),
+		registryChecks(context),
 		aiChecks(context)
 	]);
 	return ([] as CheckResult[]).concat(...groups);

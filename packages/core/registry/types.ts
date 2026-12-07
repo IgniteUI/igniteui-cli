@@ -2,6 +2,9 @@ import { TemplateDependency } from "../types/TemplateDependency";
 
 /** Failure of a registry operation; `code` is stable, `message` is for people */
 export class RegistryError extends Error {
+	/** HTTP status of the answer the error comes from */
+	public status?: number;
+
 	constructor(public code: RegistryErrorCode, message: string) {
 		super(message);
 		this.name = "RegistryError";

@@ -1,5 +1,5 @@
 import * as http from "http";
-import { FetchLike, RegistryCredentials, RegistryError } from "./types";
+import { FetchLike, RegistryCredentials, RegistryError, RegistryErrorCode } from "./types";
 import { REGISTRY_LIMITS } from "./validate";
 
 const MAX_REDIRECTS = 5;
@@ -55,10 +55,18 @@ function releaseEnvProxy(): void {
 	}
 }
 
+/** Whether registry requests follow the proxy variables: no proxy is set, they do, or this Node version cannot */
+export function registryProxyState(): "none" | "used" | "unsupported" {
+	if (!PROXY_VARIABLES.some(name => !!process.env[name])) {
+		return "none";
+	}
+	const supported = typeof (http as { setGlobalProxyFromEnv?: unknown }).setGlobalProxyFromEnv === "function";
+	return !proxyLeftToUs() || supported ? "used" : "unsupported";
+}
+
 /** Added to a failed connection when a proxy is set that this Node version cannot be told to use at runtime */
 function proxyHint(): string {
-	const supported = typeof (http as { setGlobalProxyFromEnv?: unknown }).setGlobalProxyFromEnv === "function";
-	return proxyLeftToUs() && !supported
+	return registryProxyState() === "unsupported"
 		? " A proxy is set in the environment; set NODE_USE_ENV_PROXY=1 for this version of Node to use it."
 		: "";
 }
@@ -140,6 +148,11 @@ async function get(target: string, options: RegistryRequestOptions): Promise<Buf
 			}
 		}
 		headers.Accept = options.accept ?? "application/json";
+		const failed = (code: RegistryErrorCode, status: number, message: string) => {
+			const error = new RegistryError(code, message);
+			error.status = status;
+			return error;
+		};
 		let response: Response;
 		try {
 			response = await request(url.href, { redirect: "manual", headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -157,10 +170,10 @@ async function get(target: string, options: RegistryRequestOptions): Promise<Buf
 			continue;
 		}
 		if (response.status === 404) {
-			throw new RegistryError("not_found", `Not found: ${url.href}`);
+			throw failed("not_found", 404, `Not found: ${url.href}`);
 		}
 		if (response.status === 401) {
-			throw new RegistryError("unauthorized", trusted
+			throw failed("unauthorized", 401, trusted
 				? `${url.host} refused the credentials configured for it (401).`
 				: `${url.host} asks for a login (401) for ${url.pathname}.`);
 		}
@@ -169,7 +182,7 @@ async function get(target: string, options: RegistryRequestOptions): Promise<Buf
 			const note = !limited ? "" : trusted
 				? " (the token may not have access to the repository, or its request limit is used up)"
 				: " (GitHub limits requests without a login; try again later)";
-			throw new RegistryError("network", `${url.host} answered ${response.status} for ${url.pathname}${note}`);
+			throw failed("network", response.status, `${url.host} answered ${response.status} for ${url.pathname}${note}`);
 		}
 		return readBody(response, maxBytes, url);
 	}
