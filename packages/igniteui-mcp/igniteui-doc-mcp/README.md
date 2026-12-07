@@ -23,7 +23,7 @@ The server is published to the [official MCP Registry](https://registry.modelcon
 
 1. Open the Extensions view (`Ctrl+Shift+X` / `Cmd+Shift+X`).
 2. Search for `@mcp Ignite UI`.
-3. Select **Ignite UI MCP Server** and click **Install**. To share the setup with your team, right-click it and choose **Install in Workspace** instead — this writes the entry to `.vscode/mcp.json`.
+3. Select **Ignite UI MCP Server** and click **Install**. To share the setup with your team, put the server in `.mcp.json` at the workspace root instead: pick that destination if the install offers it, or add the entry shown under [MCP Client Configuration > VS Code](#vs-code-1). Don't use `.vscode/mcp.json`: it belongs to VS Code's deprecated Local harness.
 
 Listing: [github.com/mcp/IgniteUI/mcp-server](https://github.com/mcp/IgniteUI/mcp-server). See [Add and manage MCP servers in VS Code](https://code.visualstudio.com/docs/copilot/chat/mcp-servers).
 
