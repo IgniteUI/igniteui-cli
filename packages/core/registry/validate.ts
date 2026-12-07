@@ -1,3 +1,4 @@
+import { TemplateDependency } from "../types/TemplateDependency";
 import { RegistryError, RegistryIndex, RegistryIndexItem, RegistryItem, RegistryItemFile } from "./types";
 
 export const REGISTRY_LIMITS = {
@@ -16,6 +17,12 @@ const VERSION_PATTERN = /^[A-Za-z0-9][\w.+-]{0,63}$/;
 const TOKEN_PATTERN = /^[\w.@\/ -]{1,100}$/;
 // a name with an optional version or range of the characters `Util.sanitizeShellArg` keeps
 const PACKAGE_PATTERN = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(@[\w.^~-]+)?$/;
+const PACKAGE_NAME_PATTERN = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+const RANGE_PATTERN = /^[\w.^~<>=|*+ -]{1,100}$/;
+const IDENTIFIER_PATTERN = /^[A-Za-z_$][\w$]{0,99}$/;
+// a package with an optional subpath; the placeholders are the ones the Angular templates resolve to a package name
+const IMPORT_SOURCE_PATTERN =
+	/^(<%=igxPackage%>|<%=dockManagerPackage%>|(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
 
 export function isRegistryNamespace(value: unknown): value is string {
@@ -70,7 +77,7 @@ function token(value: unknown, field: string): string {
 	return value;
 }
 
-function list(value: unknown, field: string, check: (entry: unknown) => string): string[] {
+function list<T = string>(value: unknown, field: string, check: (entry: unknown) => T): T[] {
 	if (value === undefined || value === null) {
 		return [];
 	}
@@ -90,6 +97,59 @@ function packageSpec(value: unknown): string {
 /** Items without a `type` are templates; other kinds are for a newer CLI */
 function isTemplateType(value: unknown): boolean {
 	return value === undefined || value === "template";
+}
+
+function requirements(value: unknown): { [packageName: string]: string } {
+	const result: { [packageName: string]: string } = {};
+	if (value === undefined || value === null) {
+		return result;
+	}
+	const entries = Object.entries(record(value, `"requires"`));
+	if (entries.length > 50) {
+		invalid(`"requires" must have up to 50 entries.`);
+	}
+	for (const [name, range] of entries) {
+		if (name.length > 214 || !PACKAGE_NAME_PATTERN.test(name) || typeof range !== "string" || !RANGE_PATTERN.test(range)) {
+			invalid(`"requires" has an entry that is not a package name with a version range: ${text(name, "requires")}`);
+		}
+		result[name] = range;
+	}
+	return result;
+}
+
+/**
+ * An Angular dependency: every value is written into the user's TypeScript as an import,
+ * so names are identifiers and the source is a package, never a path.
+ */
+function templateDependency(value: unknown): TemplateDependency {
+	const entry = record(value, `An entry of "dependencies"`);
+	const result: TemplateDependency = {};
+	for (const field of ["import", "declare", "provide", "schema", "export"] as const) {
+		const names = entry[field];
+		if (names === undefined) {
+			continue;
+		}
+		const all = Array.isArray(names) ? names : [names];
+		if (all.length > 50 || !all.every(name => typeof name === "string" && IDENTIFIER_PATTERN.test(name))) {
+			invalid(`"dependencies" has a "${field}" that is not a class or function name.`);
+		}
+		result[field] = names as string | string[];
+	}
+	if (entry.from !== undefined) {
+		if (typeof entry.from !== "string" || entry.from.length > 214 || !IMPORT_SOURCE_PATTERN.test(entry.from)) {
+			invalid(`"dependencies" has a "from" that is not a package: ${text(String(entry.from), "from")}`);
+		}
+		result.from = entry.from;
+	}
+	for (const field of ["root", "standalone"] as const) {
+		if (entry[field] !== undefined) {
+			if (typeof entry[field] !== "boolean") {
+				invalid(`"${field}" of a dependency must be true or false.`);
+			}
+			result[field] = entry[field] as boolean;
+		}
+	}
+	return result;
 }
 
 function record(raw: unknown, what: string): { [key: string]: unknown } {
@@ -116,12 +176,6 @@ export function validateIndex(raw: unknown): RegistryIndex {
 			if (item.version !== undefined && (typeof item.version !== "string" || !VERSION_PATTERN.test(item.version))) {
 				invalid(`The registry index entry "${item.id}" has a version that is not allowed.`);
 			}
-			const requires: { [packageName: string]: string } = {};
-			if (item.requires !== undefined) {
-				for (const [name, range] of Object.entries(record(item.requires, `"requires" of "${item.id}"`))) {
-					requires[text(name, "requires")] = text(range, "requires");
-				}
-			}
 			return {
 				id: item.id,
 				name: text(item.name, "name") || item.id,
@@ -129,7 +183,7 @@ export function validateIndex(raw: unknown): RegistryIndex {
 				framework: token(item.framework, "framework"),
 				projectType: token(item.projectType, "projectType"),
 				version: item.version as string | undefined,
-				requires,
+				requires: requirements(item.requires),
 				path: item.path as string | undefined
 			};
 		})
@@ -189,21 +243,32 @@ export function validateItem(raw: unknown, files: RegistryItemFile[], expectedId
 		throw new RegistryError("too_large", `The item's files are larger than ${REGISTRY_LIMITS.itemBytes} bytes in total.`);
 	}
 
-	return {
+	const framework = token(meta.framework, "framework");
+	const optionalFlag = (field: string) => meta[field] === undefined ? undefined : flag(meta[field], field, false);
+	const item: RegistryItem = {
 		id: expectedId,
 		name: text(meta.name, "name") || expectedId,
 		description: text(meta.description, "description"),
-		framework: token(meta.framework, "framework"),
+		framework,
 		projectType: token(meta.projectType, "projectType"),
 		version,
 		components: list(meta.components, "components", entry => token(entry, "components")),
 		controlGroup: text(meta.controlGroup, "controlGroup"),
 		listInComponentTemplates: flag(meta.listInComponentTemplates, "listInComponentTemplates", false),
 		listInCustomTemplates: flag(meta.listInCustomTemplates, "listInCustomTemplates", true),
-		dependencies: list(meta.dependencies, "dependencies", entry => token(entry, "dependencies")),
+		dependencies: list<string | TemplateDependency>(meta.dependencies, "dependencies", entry =>
+			typeof entry === "string" || framework !== "angular" ? token(entry, "dependencies") : templateDependency(entry)),
 		packages: list(meta.packages, "packages", packageSpec),
+		requires: requirements(meta.requires),
 		files
 	};
+	for (const field of ["addAsNgModuleDeclaration", "addAsNgModuleImport"] as const) {
+		const value = optionalFlag(field);
+		if (value !== undefined) {
+			item[field] = value;
+		}
+	}
+	return item;
 }
 
 /** Decodes the `files` list of an item served as one JSON document */

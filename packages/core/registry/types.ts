@@ -1,3 +1,5 @@
+import { TemplateDependency } from "../types/TemplateDependency";
+
 /** Failure of a registry operation; `code` is stable, `message` is for people */
 export class RegistryError extends Error {
 	constructor(public code: RegistryErrorCode, message: string) {
@@ -15,6 +17,7 @@ export type RegistryErrorCode =
 	| "invalid_payload"
 	| "too_large"
 	| "unsupported_item"
+	| "invalid_name"
 	| "framework_mismatch";
 
 /** An entry of a registry's `registry.json` */
@@ -53,8 +56,14 @@ export interface RegistryItem {
 	controlGroup: string;
 	listInComponentTemplates: boolean;
 	listInCustomTemplates: boolean;
-	dependencies: string[];
+	/** Angular: whether the component goes into the NgModule's declarations or imports */
+	addAsNgModuleDeclaration?: boolean;
+	addAsNgModuleImport?: boolean;
+	/** Component names, or for Angular what to import into the component or module file */
+	dependencies: Array<string | TemplateDependency>;
 	packages: string[];
+	/** Package ranges the item was written for */
+	requires: { [packageName: string]: string };
 	files: RegistryItemFile[];
 }
 

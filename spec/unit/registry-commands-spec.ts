@@ -219,12 +219,127 @@ describe("Unit - Registry commands", () => {
 			expect(fs.existsSync(path.join(project, "src"))).toBeFalse();
 		});
 
-		it("is limited to React and Web Components projects", async () => {
-			writeConfig({ project: { framework: "angular", projectType: "igx-ts", components: [] } });
+		it("is limited to Angular, React and Web Components projects", async () => {
+			writeConfig({ project: { framework: "jquery", projectType: "js", components: [] } });
 			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", yes: true }));
 
-			expect(errors.join("")).toContain("React and Web Components projects only");
+			expect(errors.join("")).toContain("Angular, React and Web Components projects only");
 			expect(globalThis.fetch).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("ig add @namespace/template in an Angular project", () => {
+		const component = [
+			"import { Component } from '@angular/core';",
+			"",
+			"@Component({",
+			"  selector: 'app-<%=filePrefix%>',",
+			"  template: '<p><%=name%></p>',",
+			"  imports: []",
+			"})",
+			"export class <%=ClassName%> {}",
+			""
+		].join("\n");
+		const angularItem = (extra: object = {}) => item({
+			framework: "angular",
+			projectType: "igx-ts",
+			packages: ["@acme/orders-ui@~2.0.0"],
+			requires: { "igniteui-angular": "^19.0.0" },
+			dependencies: [
+				{ import: "IgxGridComponent", from: "<%=igxPackage%>", standalone: true },
+				{ import: "IgxGridModule", from: "<%=igxPackage%>" }
+			],
+			files: [
+				{ path: "src/app/__path__/__filePrefix__.ts", content: component },
+				{ path: "src/app/__path__/__filePrefix__.html", content: "<% require('child_process') %><%=name%>" },
+				{ path: "src/assets/orders.png", content: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 255]).toString("base64"), encoding: "base64" }
+			],
+			...extra
+		});
+		const write = (file: string, content: string) => {
+			fs.mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
+			fs.writeFileSync(path.join(project, file), content);
+		};
+		const read = (file: string) => fs.readFileSync(path.join(project, file), "utf8");
+		const emptyRoutes = "import { Routes } from '@angular/router';\n\nexport const routes: Routes = [];\n";
+
+		beforeEach(() => {
+			writeConfig({ project: { framework: "angular", projectType: "igx-ts", components: [] } });
+			routes["https://templates.example/r/orders-grid.json"] = angularItem();
+			write("package.json", JSON.stringify({ dependencies: { "@infragistics/igniteui-angular": "^21.0.0" } }));
+		});
+
+		it("adds to a standalone project: files, route and the component's imports", async () => {
+			write("src/app/app.routes.ts", emptyRoutes);
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "Open Orders", yes: true }));
+
+			expect(errors).toEqual([]);
+			const added = read("src/app/open-orders/open-orders.ts");
+			expect(added).toContain("export class OpenOrders {");
+			expect(added).toContain("selector: 'app-open-orders'");
+			expect(added).toContain("import { IgxGridComponent } from '@infragistics/igniteui-angular';");
+			expect(added).toMatch(/imports: \[\s*IgxGridComponent\s*\]/);
+			expect(added).not.toContain("IgxGridModule");
+			// content is replaced as text, nothing in it is evaluated
+			expect(read("src/app/open-orders/open-orders.html")).toBe("<% require('child_process') %>Open Orders");
+			expect([...fs.readFileSync(path.join(project, "src/assets/orders.png"))]).toEqual([0x89, 0x50, 0x4e, 0x47, 0, 255]);
+			expect(read("src/app/app.routes.ts")).toContain("path: 'open-orders'");
+			expect(read("src/app/app.routes.ts")).toContain("import { OpenOrders } from './open-orders/open-orders';");
+			expect(readConfig().project.registryItems).toEqual([{ id: "@acme/orders-grid", version: "1.2.0", name: "Open Orders" }]);
+			expect(JSON.parse(read("package.json")).dependencies["@acme/orders-ui"]).toBe("~2.0.0");
+
+			const output = logs.join("\n");
+			expect(output).toContain("CREATE src/app/open-orders/open-orders.ts");
+			expect(output).toContain("WARNING It was written for @infragistics/igniteui-angular ^19.0.0; this project asks for ^21.0.0.");
+		});
+
+		it("adds to an NgModule project: the module gets the component and the module dependencies", async () => {
+			write("src/app/app-module.ts", [
+				"import { NgModule } from '@angular/core';",
+				"import { BrowserModule } from '@angular/platform-browser';",
+				"",
+				"@NgModule({",
+				"  declarations: [],",
+				"  imports: [BrowserModule],",
+				"  bootstrap: []",
+				"})",
+				"export class AppModule {}",
+				""
+			].join("\n"));
+			write("src/app/app-routing-module.ts", emptyRoutes);
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", yes: true }));
+
+			expect(errors).toEqual([]);
+			const appModule = read("src/app/app-module.ts");
+			expect(appModule).toContain("import { Orders } from './orders/orders';");
+			expect(appModule).toContain("import { IgxGridModule } from '@infragistics/igniteui-angular';");
+			expect(appModule).not.toContain("IgxGridComponent");
+			expect(read("src/app/orders/orders.ts")).not.toContain("igniteui-angular");
+			expect(read("src/app/app-routing-module.ts")).toContain("path: 'orders'");
+		});
+
+		it("refuses a module that is not in the project without sending it anywhere", async () => {
+			write("src/app/app.routes.ts", emptyRoutes);
+			for (const module of ["missing/feature-module.ts", "../../outside.ts"]) {
+				process.exitCode = undefined;
+				await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", module, yes: true }));
+
+				expect(process.exitCode as unknown).withContext(module).toBe(1);
+				expect(errors.pop()).toContain("Wrong module path");
+			}
+			expect(Util.error).not.toHaveBeenCalled();
+			expect(globalThis.fetch).not.toHaveBeenCalled();
+			expect(fs.existsSync(path.join(project, "src/app/orders"))).toBeFalse();
+		});
+
+		it("refuses a dependency that is not an import of a package", async () => {
+			routes["https://templates.example/r/orders-grid.json"] = angularItem({
+				dependencies: [{ import: "X } from 'y'; evil(); import { Z", from: "igniteui-angular", standalone: true }]
+			});
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", yes: true }));
+
+			expect(process.exitCode).toBe(1);
+			expect(fs.existsSync(path.join(project, "src"))).toBeFalse();
 		});
 	});
 

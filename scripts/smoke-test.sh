@@ -17,6 +17,7 @@ ALL_PROJECTS=0
 WIZARD=""
 ISOLATE=0
 SKIP_BUILD=0
+REGISTRY=0
 KEEP=0
 JOBS=1
 OUT="$ROOT/output/smoke"
@@ -34,6 +35,9 @@ Usage: scripts/smoke-test.sh [options]
                           each (every answer at least once), pairs (every pair of answers) or all
       --templates LIST    only these component template ids (fast path)
       --isolate           one project per component template (slow, for bisecting)
+      --registry          also add a template from a fixture registry served over HTTPS on this
+                          machine (ig registry add, then ig add @smoke/<item>); without
+                          --templates it is the only template added. Needs openssl
       --skip-build        scaffold and add only, no install/build
       --keep              keep the output directory even when everything passes
   -o, --out DIR           work directory (default: output/smoke)
@@ -52,6 +56,7 @@ EXAMPLES
   scripts/smoke-test.sh -f angular --templates grid,combo,dock-manager
   scripts/smoke-test.sh
   scripts/smoke-test.sh -f angular --isolate
+  scripts/smoke-test.sh --registry
   scripts/smoke-test.sh -f angular,react,webcomponents,jquery,blazor --wizard each
 EOF
 }
@@ -66,6 +71,7 @@ while [ $# -gt 0 ]; do
 			shift 2;;
 		--templates) TEMPLATES="$2"; shift 2;;
 		--isolate) ISOLATE=1; shift;;
+		--registry) REGISTRY=1; shift;;
 		--skip-build) SKIP_BUILD=1; shift;;
 		--keep) KEEP=1; shift;;
 		-o|--out) OUT="$2"; shift 2;;
@@ -86,6 +92,11 @@ if [ -n "$WIZARD" ]; then
 	[ -n "$TEMPLATES" ] && die "--wizard adds no component templates; drop --templates"
 	[ "$ALL_PROJECTS" -eq 1 ] && die "--wizard and --all-projects cannot be combined"
 	[ "$ISOLATE" -eq 1 ] && die "--wizard and --isolate cannot be combined"
+fi
+if [ "$REGISTRY" -eq 1 ]; then
+	[ -n "$WIZARD" ] && die "--registry and --wizard cannot be combined"
+	[ "$ALL_PROJECTS" -eq 1 ] && die "--registry and --all-projects cannot be combined"
+	[ "$ISOLATE" -eq 1 ] && die "--registry and --isolate cannot be combined"
 fi
 
 strip_ansi() { sed $'s/\033\\[[0-9;]*[a-zA-Z]//g'; }
@@ -222,6 +233,63 @@ add_template() {
 	return 0
 }
 
+# start_registry -> 0 ok
+# Serves the fixture registry (scripts/smoke-registry.mjs) over HTTPS with a certificate made for this run.
+# The CLI is told to trust it through NODE_EXTRA_CA_CERTS; it has no switch for plain HTTP.
+start_registry() {
+	local dir="$OUT/registry" waited=0
+	mkdir -p "$dir"
+	cat >"$dir/openssl.cnf" <<'EOF'
+[req]
+distinguished_name = subject
+x509_extensions = extensions
+prompt = no
+[subject]
+CN = 127.0.0.1
+[extensions]
+subjectAltName = IP:127.0.0.1
+basicConstraints = critical, CA:TRUE
+EOF
+	openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config "$dir/openssl.cnf" \
+		-keyout "$dir/smoke.private" -out "$dir/smoke.crt" >"$LOGS/registry-certificate.log" 2>&1 || return 1
+
+	node "$ROOT/scripts/smoke-registry.mjs" "$dir/smoke.crt" "$dir/smoke.private" "$dir/port" >"$LOGS/registry-server.log" 2>&1 &
+	REGISTRY_PID=$!
+	trap 'kill "$REGISTRY_PID" 2>/dev/null' EXIT
+	while [ ! -s "$dir/port" ]; do
+		[ "$waited" -ge 50 ] && return 1
+		kill -0 "$REGISTRY_PID" 2>/dev/null || return 1
+		sleep 0.2
+		waited=$((waited + 1))
+	done
+	REGISTRY_URL="https://127.0.0.1:$(cat "$dir/port")/r/{name}.json"
+	export NODE_EXTRA_CA_CERTS="$dir/smoke.crt"
+}
+
+# add_registry_template <framework> <dirName> -> 0 ok
+add_registry_template() {
+	local fw="$1" dir="$2"
+	local id log start before after rc
+	id="@smoke/$(fw_short "$fw")-view"
+	log="$LOGS/$dir-add-registry.log"
+	before="$(count_src_files "$OUT/$dir")"
+	start=$SECONDS
+
+	run_cli "$OUT/$dir" "$LOGS/$dir-registry-config.log" registry add @smoke "$REGISTRY_URL" \
+		&& run_cli "$OUT/$dir" "$log" add "$id" registry-view --yes
+	rc=$?
+	after="$(count_src_files "$OUT/$dir")"
+
+	if [ $rc -ne 0 ] || log_has_error "$log" || [ "$after" -le "$before" ]; then
+		record "$fw" "registry" "$id" "FAIL" "$((SECONDS - start))"
+		echo "  ✗ add $id  (see $log)"
+		return 1
+	fi
+	record "$fw" "registry" "$id" "PASS" "$((SECONDS - start))"
+	echo "  ✓ add $id"
+	return 0
+}
+
 # install_and_build <framework> <dirName> -> 0 ok
 # a freshly scaffolded and installed project must have no failing checks; warnings are fine
 run_doctor() {
@@ -352,13 +420,18 @@ run_framework() {
 	dir="$short-${PROJECT:-default}"
 	scaffold "$fw" "$PROJECT" "$dir" || return 1
 
-	if [ -n "$TEMPLATES" ]; then ids="${TEMPLATES//,/ }"; else ids="$(list_component_ids "$OUT/$dir")"; fi
-	if [ -z "$ids" ]; then
+	if [ -n "$TEMPLATES" ]; then ids="${TEMPLATES//,/ }"
+	elif [ "$REGISTRY" -eq 1 ]; then ids=""
+	else ids="$(list_component_ids "$OUT/$dir")"; fi
+	if [ -z "$ids" ] && [ "$REGISTRY" -eq 0 ]; then
 		echo "  ! no component templates found for $fw"
 	fi
 	for id in $ids; do
 		add_template "$fw" "$dir" "$id" || failed=1
 	done
+	if [ "$REGISTRY" -eq 1 ]; then
+		add_registry_template "$fw" "$dir" || failed=1
+	fi
 
 	install_and_build "$fw" "$dir" || failed=1
 	return $failed
@@ -377,6 +450,12 @@ fi
 for bin in node npm; do
 	command -v "$bin" >/dev/null || { echo "$bin not found on PATH" >&2; exit 1; }
 done
+if [ "$REGISTRY" -eq 1 ]; then
+	command -v openssl >/dev/null || { echo "--registry needs openssl on PATH" >&2; exit 1; }
+	for fw in ${FRAMEWORKS//,/ }; do
+		case "$fw" in angular|react|webcomponents) ;; *) die "--registry supports angular, react and webcomponents, not $fw";; esac
+	done
+fi
 if [[ ",$FRAMEWORKS," == *",blazor,"* ]] && ! command -v dotnet >/dev/null; then
 	echo "blazor requested but the .NET SDK is not on PATH" >&2
 	exit 1
@@ -416,6 +495,14 @@ echo "CLI:  $CLI_LIB"
 echo "Out:  $OUT"
 
 # --- run ---------------------------------------------------------------------
+
+if [ "$REGISTRY" -eq 1 ]; then
+	if ! start_registry; then
+		echo "The fixture registry did not start (see $LOGS/registry-certificate.log and $LOGS/registry-server.log)" >&2
+		exit 1
+	fi
+	echo "Registry: $REGISTRY_URL"
+fi
 
 FW_LIST="${FRAMEWORKS//,/ }"
 EXIT=0

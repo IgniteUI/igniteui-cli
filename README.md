@@ -154,7 +154,7 @@ ig add @acme/orders-grid orders
 ```
 `ig add` shows where the template comes from, the files it creates and the packages it installs, and asks before writing anything. Pass `--yes` to skip the question, which is required where the CLI cannot ask (CI, scripts, AI agents). A template can only create new files inside the project; dot files and folders and `node_modules` are refused.
 
-Registries are stored under `registries` in `ignite-ui-cli.json`; `ig registry add --global` keeps them for every project, and `ig registry list` and `ig registry remove <namespace>` manage them. Templates from a registry are supported in React and Web Components projects. Registries are public for now: no credentials are sent.
+Registries are stored under `registries` in `ignite-ui-cli.json`; `ig registry add --global` keeps them for every project, and `ig registry list` and `ig registry remove <namespace>` manage them. Templates from a registry are supported in Angular, React and Web Components projects. In an Angular project the schematic takes them too: `ng g @igniteui/angular-schematics:component @acme/orders-grid orders`. Registries are public for now: no credentials are sent.
 
 A GitHub registry has a `registry.json` at its root and one template folder per item (`template.json` and `files/`, the layout `ig generate template` creates). An HTTPS registry serves `registry.json` and one JSON file per item, each at the URL with `{name}` replaced:
 ```json
@@ -168,6 +168,14 @@ A GitHub registry has a `registry.json` at its root and one template folder per 
 }
 ```
 Binary files set `"encoding": "base64"`. In a GitHub `registry.json` an item may name its folder with `path`; the folder is the `id` otherwise. An entry or item may set `"type"`; without it, or with `"template"`, it is a template, and entries of any other type are skipped.
+
+An item may name the package versions it was written for with `"requires": { "igniteui-react": "^19.0.0" }`. `ig add` warns when the project has another version and still adds the template.
+
+Angular items list what the new component imports under `dependencies`, the way the built-in templates do. Each entry holds class names and the package they come from; `<%=igxPackage%>` stands for the Ignite UI for Angular package the project uses:
+```json
+"dependencies": [{ "import": ["IgxGridComponent"], "from": "<%=igxPackage%>", "standalone": true }]
+```
+Placeholders such as `<%=ClassName%>` in a file are replaced as text; template code (`<% %>`) in a registry item is never run.
 
 ### Build and run
 ```bash

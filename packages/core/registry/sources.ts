@@ -106,7 +106,11 @@ export class GitHubRegistrySource implements RegistrySource {
 			});
 		}
 		const commit = typeof tree.sha === "string" && /^[0-9a-f]{40}$/.test(tree.sha) ? tree.sha.slice(0, 12) : undefined;
-		return validateItem(meta, files, id, entry.version ?? commit);
+		const item = validateItem(meta, files, id, entry.version ?? commit);
+		if (!Object.keys(item.requires).length && entry.requires) {
+			item.requires = entry.requires;
+		}
+		return item;
 	}
 
 	private raw(filePath: string): string {

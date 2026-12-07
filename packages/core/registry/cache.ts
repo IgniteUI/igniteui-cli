@@ -8,7 +8,7 @@ export const REGISTRY_TEMPLATE_FILE = "template.json";
 /** The fields of a cached item's template.json, which are also the only ones a template takes from it */
 export const REGISTRY_TEMPLATE_FIELDS = [
 	"id", "name", "description", "framework", "projectType", "version", "components", "controlGroup",
-	"listInComponentTemplates", "listInCustomTemplates", "dependencies", "packages"
+	"listInComponentTemplates", "listInCustomTemplates", "addAsNgModuleDeclaration", "addAsNgModuleImport", "dependencies", "packages"
 ] as const;
 
 export function registryCacheRoot(): string {

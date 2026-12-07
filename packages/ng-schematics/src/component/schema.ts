@@ -13,5 +13,6 @@ export abstract class ComponentOptions {
 	public skipRoute?: boolean;
 	public module?: string;
 	public skipInstall?: boolean;
+	public yes?: boolean;
 	public projectName?: string;
 }

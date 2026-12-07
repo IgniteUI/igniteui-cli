@@ -94,7 +94,7 @@ export class IgniteUIForAngularTemplate implements Template {
 						path.join(projectPath, copy.from!),
 						true,
 						true);
-					componentFile.addStandaloneComponentMeta(dep,
+					componentFile.addStandaloneComponentMeta(copy,
 						Util.applyDelimiters(this.getBaseVariables(name), this.delimiters.content));
 					continue;
 				}

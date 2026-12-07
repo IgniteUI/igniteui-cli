@@ -1,6 +1,5 @@
 import { IgniteUIForAngularTemplate } from "@igniteui/angular-templates";
-import { BaseTemplateManager, REGISTRY_TEMPLATE_FIELDS, REGISTRY_TEMPLATE_FILE, Template, Util } from "@igniteui/cli-core";
-import * as fs from "fs";
+import { BaseTemplateManager, loadRegistryTemplateFolder, Template, Util } from "@igniteui/cli-core";
 import * as path from "path";
 import { IgniteUIForWebComponentsTemplate } from "./templates/IgniteUIForWebComponentsTemplate";
 import { jQueryTemplate } from "./templates/jQueryTemplate";
@@ -15,19 +14,8 @@ export class TemplateManager extends BaseTemplateManager {
 	}
 
 	public loadRegistryTemplate(templateDir: string): Template | null {
-		// read as data: the folder holds what a registry served, so it is never passed to require()
-		const settings = JSON.parse(fs.readFileSync(path.join(templateDir, REGISTRY_TEMPLATE_FILE), "utf8"));
-		const template = this.createTemplate(settings.framework, settings.projectType, templateDir);
-		if (template === null) {
-			return null;
-		}
-		const target = template as unknown as { [key: string]: unknown };
-		for (const field of REGISTRY_TEMPLATE_FIELDS) {
-			if (settings[field] !== undefined) {
-				target[field] = settings[field];
-			}
-		}
-		return template;
+		return loadRegistryTemplateFolder(templateDir, (framework, projectType, rootPath) =>
+			this.createTemplate(framework, projectType, rootPath));
 	}
 
 	/**

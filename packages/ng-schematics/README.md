@@ -47,4 +47,12 @@ ng g @igniteui/angular-schematics:component [templateId] [componentName]
 ```
 
 You can find all of the template definitions in the [official documentation](https://www.infragistics.com/products/ignite-ui-angular/angular/components/general/cli/component-templates.html)
+
+A template can also come from a template registry configured with `ig registry add` (see the [Ignite UI CLI README](https://github.com/IgniteUI/igniteui-cli#adding-templates-from-a-registry)):
+
+```bash
+ng g @igniteui/angular-schematics:component @acme/orders-grid orders
+```
+
+The schematic lists the files it creates and the packages it installs and asks before writing. Pass `--yes` to skip the question.
  

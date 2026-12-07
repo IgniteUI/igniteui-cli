@@ -1,3 +1,6 @@
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import { ProjectConfig } from "../util/ProjectConfig";
 import { createRegistrySource, RegistryConfigEntry } from "./sources";
 import { FetchLike, RegistryError, RegistrySource } from "./types";
@@ -10,6 +13,15 @@ export interface ConfiguredRegistry {
 	scope: "local" | "global";
 }
 
+/** Read from disk: `ProjectConfig.globalConfig()` looks in the project's file system, which in a schematic is the tree */
+function globalRegistries(): { [namespace: string]: RegistryConfigEntry } | undefined {
+	try {
+		return JSON.parse(fs.readFileSync(path.join(os.homedir(), ProjectConfig.configFile), "utf8")).registries;
+	} catch {
+		return undefined;
+	}
+}
+
 /**
  * The registries of the global and the local config. A local entry replaces the global one of the same
  * namespace as a whole, so a `ref` never carries over to another URL.
@@ -17,7 +29,7 @@ export interface ConfiguredRegistry {
 export function getConfiguredRegistries(): ConfiguredRegistry[] {
 	const result = new Map<string, ConfiguredRegistry>();
 	const scopes: ["global" | "local", { [namespace: string]: RegistryConfigEntry } | undefined][] = [
-		["global", ProjectConfig.globalConfig().registries],
+		["global", globalRegistries()],
 		["local", ProjectConfig.localConfig().registries]
 	];
 	for (const [scope, registries] of scopes) {

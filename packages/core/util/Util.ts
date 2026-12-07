@@ -97,7 +97,7 @@ export class Util {
 				}
 				Util.createDirectory(path.dirname(targetPath));
 				const writeStream = fs.createWriteStream(targetPath);
-				const isImage = imageExtensions.indexOf(path.extname(targetPath)) !== -1;
+				const isImage = Util.isImageFile(targetPath);
 				fs.createReadStream(filePath)
 					// for image files, just copy the content
 					.pipe(!isImage ?
@@ -113,15 +113,9 @@ export class Util {
 		});
 	}
 
-	/** The files `processTemplates` would write for a template folder, in its order */
-	public static getTemplateTargetPaths(
-		sourcePath: string,
-		destinationPath: string, configuration: { [key: string]: string },
-		delimiters: TemplateDelimiters): string[] {
-
-		const pathConfig = Util.applyDelimiters(configuration, delimiters.path || defaultDelimiters.path);
-		return glob.sync("**/*", { cwd: sourcePath.replace(/\\/g, "/"), nodir: true })
-			.map(filePath => Util.applyConfigTransformation(path.join(destinationPath, filePath), pathConfig));
+	/** Files `processTemplates` copies as they are, without replacing placeholders */
+	public static isImageFile(filePath: string): boolean {
+		return imageExtensions.indexOf(path.extname(filePath)) !== -1;
 	}
 
 	public static applyConfigTransformation =(data: string, configuration: { [key: string]: string }): string => {

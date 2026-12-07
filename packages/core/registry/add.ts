@@ -1,0 +1,174 @@
+import * as fs from "fs";
+import * as path from "path";
+import { BaseTemplateManager } from "../templates/BaseTemplateManager";
+import { Config } from "../types/Config";
+import { FS_TOKEN, IFileSystem } from "../types/FileSystem";
+import { Template } from "../types/Template";
+import { App } from "../util/App";
+import { Util } from "../util/Util";
+import { REGISTRY_TEMPLATE_FIELDS, REGISTRY_TEMPLATE_FILE, writeRegistryItemToCache } from "./cache";
+import { resolveRegistry } from "./config";
+import { checkRegistryRequires } from "./requires";
+import { FetchLike, RegistryError } from "./types";
+import { isSafeRelativePath, parseRegistryId } from "./validate";
+
+/** Frameworks a template from a registry can be added to */
+export const REGISTRY_ADD_FRAMEWORKS = ["angular", "react", "webcomponents"];
+
+export interface RegistryAddRequest {
+	/** `@namespace/id` */
+	template: string;
+	/** Name for the new view, with an optional folder */
+	name: string;
+	framework: string;
+	projectType: string;
+	modulePath?: string;
+	templateManager: BaseTemplateManager;
+	fetch?: FetchLike;
+}
+
+export interface RegistryAddFile {
+	/** `/`-separated path in the project */
+	target: string;
+	content: Buffer;
+}
+
+/** Everything adding a registry template will do, worked out before anything is written to the project */
+export interface RegistryAddPlan {
+	itemId: string;
+	/** Name of the new view, without its folder */
+	name: string;
+	version: string;
+	location: string;
+	template: Template;
+	files: RegistryAddFile[];
+	warnings: string[];
+}
+
+/**
+ * Loads a template folder that `writeRegistryItemToCache` wrote. Its template.json is read as data, never
+ * passed to `require()`, and only the known fields reach the template.
+ */
+export function loadRegistryTemplateFolder<T extends Template>(
+	templateDir: string, create: (framework: string, projectType: string, rootPath: string) => T | null
+): T | null {
+	const settings = JSON.parse(fs.readFileSync(path.join(templateDir, REGISTRY_TEMPLATE_FILE), "utf8"));
+	const template = create(settings.framework, settings.projectType, templateDir);
+	if (template === null) {
+		return null;
+	}
+	const target = template as unknown as { [key: string]: unknown };
+	for (const field of REGISTRY_TEMPLATE_FIELDS) {
+		if (settings[field] !== undefined) {
+			target[field] = settings[field];
+		}
+	}
+	return template;
+}
+
+/**
+ * Fetches and validates a registry template and works out the files it adds to the project in the current
+ * folder. Nothing is written to the project; the item goes to the cache folder only.
+ * The file system of the `App` container is the project, so a schematic's tree works as well.
+ * @throws RegistryError
+ */
+export async function planRegistryAdd(request: RegistryAddRequest): Promise<RegistryAddPlan> {
+	const reference = parseRegistryId(request.template);
+	if (!reference) {
+		throw new RegistryError("invalid_id",
+			`"${request.template}" is not a registry template. Use @namespace/template, e.g. @acme/orders-grid.`);
+	}
+	const { framework, projectType } = request;
+	if (!REGISTRY_ADD_FRAMEWORKS.includes(framework)) {
+		throw new RegistryError("framework_mismatch",
+			"Templates from a registry can be added to Angular, React and Web Components projects only.");
+	}
+	const fileName = request.name.trim();
+	const name = Util.nameFromPath(fileName);
+	if (!Util.isAlphanumericExt(name)) {
+		throw new RegistryError("invalid_name", `Name '${name}' is not valid. `
+			+ "Name should start with a letter and can also contain numbers, dashes and spaces.");
+	}
+	// checked here: the template classes exit the process on a folder outside the project
+	const namePath = fileName.replace(/\\/g, "/");
+	const folderEnd = namePath.lastIndexOf("/");
+	if (folderEnd !== -1 && !isSafeRelativePath(namePath.slice(0, folderEnd))) {
+		throw new RegistryError("invalid_name",
+			"The folder in the name is not valid. Use a folder inside the project, e.g. reports/orders.");
+	}
+	const project = App.container.get<IFileSystem>(FS_TOKEN);
+	if (framework === "angular" && request.modulePath !== undefined
+		&& (!isSafeRelativePath(request.modulePath) || !project.fileExists(`src/app/${request.modulePath}`))) {
+		throw new RegistryError("invalid_name", "Wrong module path provided. No components were added!");
+	}
+
+	const itemId = `${reference.namespace}/${reference.id}`;
+	const registry = resolveRegistry(reference.namespace, request.fetch);
+	const item = await registry.getItem(reference.id);
+	if (item.framework !== framework || item.projectType !== projectType) {
+		throw new RegistryError("framework_mismatch",
+			`${itemId} is a ${item.framework} (${item.projectType}) template; this is a ${framework} (${projectType}) project.`);
+	}
+	const template = request.templateManager.loadRegistryTemplate(writeRegistryItemToCache(reference.namespace, item));
+	if (!template) {
+		throw new RegistryError("framework_mismatch", `${itemId} is for a framework this command can't add templates to.`);
+	}
+
+	// plain text replacement, the same `Util.processTemplates` does; template content is never evaluated
+	const config = template.generateConfig(fileName, {});
+	const pathConfig = Util.applyDelimiters(config, template.delimiters.path!);
+	const contentConfig = Util.applyDelimiters(config, template.delimiters.content!);
+	const files: RegistryAddFile[] = [];
+	const seen = new Set<string>();
+	for (const file of item.files) {
+		// checked again here: the name given on the command line is part of the path by now
+		const target = Util.applyConfigTransformation(file.path, pathConfig).replace(/\\/g, "/");
+		if (!isSafeRelativePath(target)) {
+			throw new RegistryError("invalid_payload", `${itemId} would write outside the project or to a protected path: ${target}`);
+		}
+		if (seen.has(target.toLowerCase())) {
+			throw new RegistryError("invalid_payload", `${itemId} would write ${target} more than once.`);
+		}
+		seen.add(target.toLowerCase());
+		if (project.fileExists(target) || project.directoryExists(target)) {
+			throw new RegistryError("invalid_payload", `${target} already exists!`);
+		}
+		files.push({
+			target,
+			content: Util.isImageFile(target)
+				? file.data
+				: Buffer.from(Util.applyConfigTransformation(file.data.toString(), contentConfig))
+		});
+	}
+
+	return {
+		itemId,
+		name,
+		version: item.version,
+		location: registry.location,
+		template,
+		files,
+		warnings: checkRegistryRequires(item.requires, item.packages.map(x => x.split(/@(?=[^\/]+$)/)[0]))
+	};
+}
+
+/** What the user is shown before they confirm */
+export function describeRegistryAdd(plan: RegistryAddPlan, skipRoute = false): string[] {
+	const lines = [`${plan.template.name} (${plan.itemId}, version ${plan.version}) from ${plan.location}`];
+	if (plan.template.description) {
+		lines.push(plan.template.description);
+	}
+	lines.push(...plan.files.map(file => `CREATE ${file.target}`));
+	lines.push(...plan.template.packages.map(packageName => `INSTALL ${packageName}`));
+	if (!skipRoute) {
+		lines.push("A route to the new view is added to the app.");
+	}
+	lines.push(...plan.warnings.map(warning => `WARNING ${warning}`));
+	return lines;
+}
+
+/** Notes the added item in a local config, replacing an earlier record of the same view */
+export function recordRegistryItem(config: Config, plan: RegistryAddPlan): void {
+	const earlier = (config.project.registryItems ?? []).filter(x => !(x.id === plan.itemId && x.name === plan.name));
+	config.project.registryItems = [...earlier, { id: plan.itemId, version: plan.version, name: plan.name }];
+}

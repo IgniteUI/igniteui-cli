@@ -1,18 +1,13 @@
 import {
-	AddTemplateArgs, App, BaseTemplateManager, Config, GoogleAnalytics, InquirerWrapper, isSafeRelativePath, PackageManager,
-	parseRegistryId, ProjectConfig, ProjectLibrary, RegistryError, resolveRegistry, TEMPLATE_MANAGER, Template, Util,
-	writeRegistryItemToCache
+	AddTemplateArgs, App, BaseTemplateManager, Config, describeRegistryAdd, GoogleAnalytics, InquirerWrapper, PackageManager,
+	planRegistryAdd, ProjectConfig, ProjectLibrary, recordRegistryItem, RegistryAddPlan, RegistryError, TEMPLATE_MANAGER, Template,
+	Util
 } from "@igniteui/cli-core";
-import * as fs from "fs";
-import * as path from "path";
 import { PromptSession } from "./../PromptSession";
 import { AddCommandType, PositionalArgs } from "./types";
 import { ArgumentsCamelCase, Argv } from "yargs";
 
 let yargsContext: Argv | undefined;
-
-/** Frameworks whose `ig add` can take a template from a registry */
-const REGISTRY_FRAMEWORKS = ["react", "webcomponents"];
 
 /** Fails without `Util.error`, which sends its message, here with template and file names, to analytics */
 function failRegistryAdd(message: string): void {
@@ -27,79 +22,21 @@ function failRegistryAdd(message: string): void {
 async function addFromRegistry(
 	argv: ArgumentsCamelCase<PositionalArgs>, config: Config, templateManager: BaseTemplateManager
 ): Promise<void> {
-	const reference = parseRegistryId(argv.template!);
-	if (!reference) {
-		return failRegistryAdd(`"${argv.template}" is not a registry template. Use @namespace/template, e.g. @acme/orders-grid.`);
-	}
 	const { framework, projectType } = config.project;
-	if (!REGISTRY_FRAMEWORKS.includes(framework)) {
-		return failRegistryAdd("Templates from a registry can be added to React and Web Components projects only.");
-	}
 	const fileName = argv.name!.trim();
-	const name = Util.nameFromPath(fileName);
-	if (!Util.isAlphanumericExt(name)) {
-		return failRegistryAdd(`Name '${name}' is not valid. `
-			+ "Name should start with a letter and can also contain numbers, dashes and spaces.");
-	}
-
-	// checked here: the template classes exit the process on a folder outside the project
-	const namePath = fileName.replace(/\\/g, "/");
-	const folderEnd = namePath.lastIndexOf("/");
-	if (folderEnd !== -1 && !isSafeRelativePath(namePath.slice(0, folderEnd))) {
-		return failRegistryAdd("The folder in the name is not valid. Use a folder inside the project, e.g. reports/orders.");
-	}
-
-	const options: AddTemplateArgs = { modulePath: argv.module, skipRoute: argv.skipRoute };
-	const itemId = `${reference.namespace}/${reference.id}`;
-	let template: Template | null;
-	let version: string;
-	let location: string;
-	const targets: string[] = [];
+	let plan: RegistryAddPlan;
 	try {
-		const registry = resolveRegistry(reference.namespace);
-		location = registry.location;
-		const item = await registry.getItem(reference.id);
-		if (item.framework !== framework || item.projectType !== projectType) {
-			throw new RegistryError("framework_mismatch",
-				`${itemId} is a ${item.framework} (${item.projectType}) template; this is a ${framework} (${projectType}) project.`);
-		}
-		version = item.version;
-		template = templateManager.loadRegistryTemplate(writeRegistryItemToCache(reference.namespace, item));
-		if (!template) {
-			throw new RegistryError("framework_mismatch", `${itemId} is for a framework this command can't add templates to.`);
-		}
-
-		const projectRoot = process.cwd();
-		const templateConfig = template.generateConfig(fileName, options);
-		for (const templatePath of template.templatePaths) {
-			for (const target of Util.getTemplateTargetPaths(templatePath, projectRoot, templateConfig, template.delimiters)) {
-				// checked again here: the name given on the command line is part of the path by now
-				const relative = path.relative(projectRoot, path.resolve(target)).replace(/\\/g, "/");
-				if (path.isAbsolute(relative) || !isSafeRelativePath(relative)) {
-					throw new RegistryError("invalid_payload", `${itemId} would write outside the project or to a protected path: ${relative}`);
-				}
-				if (fs.existsSync(target)) {
-					throw new RegistryError("invalid_payload", `${relative} already exists!`);
-				}
-				targets.push(relative);
-			}
-		}
+		plan = await planRegistryAdd({
+			template: argv.template!, name: fileName, framework, projectType, modulePath: argv.module, templateManager
+		});
 	} catch (error) {
 		if (error instanceof RegistryError) {
 			return failRegistryAdd(error.message);
 		}
 		throw error;
 	}
-
-	Util.log(`${template.name} (${itemId}, version ${version}) from ${location}`);
-	if (template.description) {
-		Util.log(template.description);
-	}
-	targets.forEach(target => Util.log(`CREATE ${target}`));
-	template.packages.forEach(packageName => Util.log(`INSTALL ${packageName}`));
-	if (!argv.skipRoute) {
-		Util.log("A route to the new view is added to the app.");
-	}
+	const template = plan.template;
+	describeRegistryAdd(plan, argv.skipRoute).forEach(line => Util.log(line));
 
 	if (!argv.yes) {
 		if (!Util.canPrompt()) {
@@ -124,13 +61,12 @@ async function addFromRegistry(
 		cd2: projectType
 	});
 
-	if (!await command.addTemplate(fileName, template, options)) {
+	if (!await command.addTemplate(fileName, template, { modulePath: argv.module, skipRoute: argv.skipRoute })) {
 		process.exitCode = 1;
 		return;
 	}
 	const localConfig = ProjectConfig.localConfig();
-	const added = (localConfig.project.registryItems ?? []).filter(x => !(x.id === itemId && x.name === name));
-	localConfig.project.registryItems = [...added, { id: itemId, version, name }];
+	recordRegistryItem(localConfig, plan);
 	ProjectConfig.setConfig(localConfig);
 
 	await PackageManager.flushQueue(true);

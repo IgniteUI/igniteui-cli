@@ -1,5 +1,5 @@
 import {
-	createRegistrySource, decodeItemFiles, FetchLike, GitHubRegistrySource, HttpRegistrySource, isSafeRelativePath, parseRegistryId,
+	App, checkRegistryRequires, createRegistrySource, decodeItemFiles, loadRegistryTemplateFolder, FetchLike, GitHubRegistrySource, HttpRegistrySource, isSafeRelativePath, parseRegistryId,
 	REGISTRY_LIMITS, RegistryError, registryGet, RegistryItemFile, validateIndex, validateItem, writeRegistryItemToCache
 } from "@igniteui/cli-core";
 import * as fs from "fs";
@@ -83,7 +83,7 @@ describe("Unit - Template registries", () => {
 
 			expect(Object.keys(item).sort()).toEqual([
 				"components", "controlGroup", "dependencies", "description", "files", "framework", "id",
-				"listInComponentTemplates", "listInCustomTemplates", "name", "packages", "projectType", "version"
+				"listInComponentTemplates", "listInCustomTemplates", "name", "packages", "projectType", "requires", "version"
 			]);
 			expect(item.packages).toEqual(["igniteui-react-grids@~19.0.0", "@acme/ui"]);
 			expect(item.listInCustomTemplates).toBeTrue();
@@ -164,6 +164,159 @@ describe("Unit - Template registries", () => {
 			expect(code(() => validateIndex({
 				items: [{ id: "x", framework: "react", projectType: "igr-ts", path: "../../other" }]
 			}))).toBe("invalid_payload");
+		});
+	});
+
+	describe("Angular items", () => {
+		const angular = (extra: object = {}) => meta({ framework: "angular", projectType: "igx-ts", ...extra });
+		const withDependency = (dependency: unknown) =>
+			code(() => validateItem(angular({ dependencies: [dependency] }), [file("a.ts")], "orders-grid"));
+
+		it("keeps the known fields of a dependency and the package placeholders", () => {
+			const item = validateItem(angular({
+				addAsNgModuleDeclaration: true,
+				dependencies: [
+					"igxGrid",
+					{ import: ["IgxGridComponent", "IgxColumnComponent"], from: "<%=igxPackage%>", standalone: true, eval: "x", path: "../x" },
+					{ import: "IgcDockManagerModule", from: "<%=dockManagerPackage%>/loader", root: false },
+					{ provide: "OrdersService", from: "@acme/orders/services" }
+				]
+			}), [file("a.ts")], "orders-grid");
+
+			expect(item.dependencies).toEqual([
+				"igxGrid",
+				{ import: ["IgxGridComponent", "IgxColumnComponent"], from: "<%=igxPackage%>", standalone: true },
+				{ import: "IgcDockManagerModule", from: "<%=dockManagerPackage%>/loader", root: false },
+				{ provide: "OrdersService", from: "@acme/orders/services" }
+			]);
+			expect(item.addAsNgModuleDeclaration).toBeTrue();
+			expect(item.addAsNgModuleImport).toBeUndefined();
+		});
+
+		it("refuses dependencies that would put anything but an import of a package into the user's code", () => {
+			for (const hostile of [
+				{ import: "X } from 'y'; require('child_process').exec('calc'); import { Z", from: "igniteui-angular" },
+				{ import: ["Ok", "not ok"], from: "igniteui-angular" },
+				{ import: "<%=ClassName%>", from: "igniteui-angular" },
+				{ import: "X", from: "./src/app/services/data" },
+				{ import: "X", from: "../../outside" },
+				{ import: "X", from: "/etc/passwd" },
+				{ import: "X", from: "C:/Users/x" },
+				{ import: "X", from: "igniteui-angular/../../x" },
+				{ import: "X", from: "<%=name%>" },
+				{ import: "X", from: "igniteui-angular'; evil(); '" },
+				{ import: "X", from: "igniteui-angular", standalone: "yes" },
+				{ import: 1 },
+				["X"],
+				1
+			]) {
+				expect(withDependency(hostile)).withContext(JSON.stringify(hostile)).toBe("invalid_payload");
+			}
+		});
+
+		it("takes object dependencies for Angular only and checks the NgModule flags", () => {
+			expect(code(() => validateItem(meta({ dependencies: [{ import: "X", from: "y" }] }), [file("a.ts")], "orders-grid")))
+				.toBe("invalid_payload");
+			expect(code(() => validateItem(angular({ addAsNgModuleImport: "no" }), [file("a.ts")], "orders-grid"))).toBe("invalid_payload");
+		});
+
+		it("round-trips through the cache into a template", () => {
+			const root = fs.mkdtempSync(path.join(os.tmpdir(), "ig-registry-spec-"));
+			try {
+				const dependencies = [{ import: "IgxGridComponent", from: "<%=igxPackage%>", standalone: true }];
+				const item = validateItem(angular({ dependencies, addAsNgModuleImport: false, packages: ["@acme/ui@1.0.0"] }),
+					[file("src/app/__path__/__filePrefix__.ts")], "orders-grid");
+				const created: string[] = [];
+				const template = loadRegistryTemplateFolder(writeRegistryItemToCache("@acme", item, root), (framework, projectType, rootPath) => {
+					created.push(`${framework}|${projectType}`);
+					return { rootPath, addAsNgModuleImport: true, addAsNgModuleDeclaration: false } as any;
+				});
+
+				expect(created).toEqual(["angular|igx-ts"]);
+				expect(template.dependencies).toEqual(dependencies);
+				expect(template.addAsNgModuleImport).toBeFalse();
+				expect(template.addAsNgModuleDeclaration).toBeFalse();
+				expect(template.packages).toEqual(["@acme/ui@1.0.0"]);
+				expect(template.files).toBeUndefined();
+				expect(template.requires).toBeUndefined();
+			} finally {
+				fs.rmSync(root, { recursive: true, force: true });
+			}
+		});
+	});
+
+	describe("requires", () => {
+		let root: string;
+		let cwd: string;
+		const project = (manifest: object, installed: { [name: string]: string } = {}) => {
+			fs.writeFileSync(path.join(root, "package.json"), JSON.stringify(manifest));
+			for (const [name, version] of Object.entries(installed)) {
+				fs.mkdirSync(path.join(root, "node_modules", name), { recursive: true });
+				fs.writeFileSync(path.join(root, "node_modules", name, "package.json"), JSON.stringify({ name, version }));
+			}
+		};
+
+		beforeEach(() => {
+			root = fs.mkdtempSync(path.join(os.tmpdir(), "ig-registry-spec-"));
+			cwd = process.cwd();
+			process.chdir(root);
+			App.initialize();
+		});
+		afterEach(() => {
+			process.chdir(cwd);
+			fs.rmSync(root, { recursive: true, force: true });
+		});
+
+		it("validates package names and ranges", () => {
+			const item = validateItem(meta({ requires: { "igniteui-react": "^19.0.0 || ^20.0.0", "@acme/ui": ">=1.2.0 <2" } }),
+				[file("a.ts")], "orders-grid");
+			expect(item.requires).toEqual({ "igniteui-react": "^19.0.0 || ^20.0.0", "@acme/ui": ">=1.2.0 <2" });
+
+			for (const requires of [{ "../x": "^1.0.0" }, { "igniteui-react": "^1.0.0; rm -rf" }, { "igniteui-react": 19 }, ["x"]]) {
+				expect(code(() => validateItem(meta({ requires }), [file("a.ts")], "orders-grid")))
+					.withContext(JSON.stringify(requires)).toBe("invalid_payload");
+			}
+		});
+
+		it("compares with the installed version", () => {
+			project({ dependencies: { "igniteui-angular": "^21.0.0" } }, { "igniteui-angular": "21.1.3" });
+
+			expect(checkRegistryRequires({ "igniteui-angular": "^21.0.0" })).toEqual([]);
+			expect(checkRegistryRequires({ "igniteui-angular": "^19.0.0" }))
+				.toEqual(["It was written for igniteui-angular ^19.0.0; this project has 21.1.3."]);
+		});
+
+		it("checks the licensed package of a licensed project", () => {
+			project({ dependencies: { "@infragistics/igniteui-angular": "^21.0.0" } }, { "@infragistics/igniteui-angular": "21.1.3" });
+
+			expect(checkRegistryRequires({ "igniteui-angular": "^21.0.0" })).toEqual([]);
+			expect(checkRegistryRequires({ "igniteui-angular": "^19.0.0" }))
+				.toEqual(["It was written for @infragistics/igniteui-angular ^19.0.0; this project has 21.1.3."]);
+		});
+
+		it("falls back to the range in package.json when packages are not installed", () => {
+			project({ dependencies: { "igniteui-react": "~19.2.0" }, devDependencies: { vite: "^7.0.0" } });
+
+			expect(checkRegistryRequires({ "igniteui-react": "^19.0.0", vite: ">=6" })).toEqual([]);
+			expect(checkRegistryRequires({ "igniteui-react": "^18.0.0" }))
+				.toEqual(["It was written for igniteui-react ^18.0.0; this project asks for ~19.2.0."]);
+		});
+
+		it("reports a package the project does not list, unless the item installs it", () => {
+			project({ dependencies: {} });
+
+			expect(checkRegistryRequires({ "@acme/ui": "^2.0.0" }))
+				.toEqual(["It was written for @acme/ui ^2.0.0; this project does not list that package."]);
+			expect(checkRegistryRequires({ "@acme/ui": "^2.0.0" }, ["@acme/ui"])).toEqual([]);
+		});
+
+		it("ignores ranges it cannot read and never throws", () => {
+			project({ dependencies: { "igniteui-react": "workspace:*" } });
+			expect(checkRegistryRequires({ "igniteui-react": "not a range", other: "^1.0.0 ||| x" })).toEqual([]);
+			expect(checkRegistryRequires({ "igniteui-react": "^19.0.0" })).toEqual([]);
+
+			fs.writeFileSync(path.join(root, "package.json"), "{ not json");
+			expect(checkRegistryRequires({ "igniteui-react": "^19.0.0" }).length).toBe(1);
 		});
 	});
 

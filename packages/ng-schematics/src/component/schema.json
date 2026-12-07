@@ -32,6 +32,11 @@
       "type": "string",
       "description": "The module in which the component should be defined",
       "alias": "m"
+    },
+    "yes": {
+      "type": "boolean",
+      "description": "Add a template from a registry without asking for confirmation",
+      "alias": "y"
     }
   }
 }
