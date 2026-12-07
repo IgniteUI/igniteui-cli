@@ -42,6 +42,13 @@ async function addFromRegistry(
 			+ "Name should start with a letter and can also contain numbers, dashes and spaces.");
 	}
 
+	// checked here: the template classes exit the process on a folder outside the project
+	const namePath = fileName.replace(/\\/g, "/");
+	const folderEnd = namePath.lastIndexOf("/");
+	if (folderEnd !== -1 && !isSafeRelativePath(namePath.slice(0, folderEnd))) {
+		return failRegistryAdd("The folder in the name is not valid. Use a folder inside the project, e.g. reports/orders.");
+	}
+
 	const options: AddTemplateArgs = { modulePath: argv.module, skipRoute: argv.skipRoute };
 	const itemId = `${reference.namespace}/${reference.id}`;
 	let template: Template | null;

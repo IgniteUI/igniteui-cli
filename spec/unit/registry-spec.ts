@@ -159,10 +159,30 @@ describe("Unit - Template registries", () => {
 			expect((index.items[0] as unknown as { extra?: number }).extra).toBeUndefined();
 
 			expect(code(() => validateIndex({}))).toBe("invalid_payload");
+			expect(code(() => validateIndex({ items: ["x"] }))).toBe("invalid_payload");
 			expect(code(() => validateIndex({ items: [{ id: "../x", framework: "react", projectType: "igr-ts" }] }))).toBe("invalid_payload");
 			expect(code(() => validateIndex({
 				items: [{ id: "x", framework: "react", projectType: "igr-ts", path: "../../other" }]
 			}))).toBe("invalid_payload");
+		});
+	});
+
+	describe("item types", () => {
+		it("skips index entries of a type it does not know, whatever their shape", () => {
+			const index = validateIndex({
+				items: [
+					{ id: "a", framework: "react", projectType: "igr-ts" },
+					{ id: "b", framework: "react", projectType: "igr-ts", type: "template" },
+					{ id: "Dark Theme", type: "theme", tokens: {} },
+					{ id: "c", framework: "react", projectType: "igr-ts", type: 1 }
+				]
+			});
+			expect(index.items.map(x => x.id)).toEqual(["a", "b"]);
+		});
+
+		it("refuses an item of another type and accepts a template", () => {
+			expect(code(() => validateItem(meta({ type: "theme" }), [file("a.ts")], "orders-grid"))).toBe("unsupported_item");
+			expect(validateItem(meta({ type: "template" }), [file("a.ts")], "orders-grid").id).toBe("orders-grid");
 		});
 	});
 

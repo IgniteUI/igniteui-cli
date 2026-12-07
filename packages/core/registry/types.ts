@@ -14,6 +14,7 @@ export type RegistryErrorCode =
 	| "not_found"
 	| "invalid_payload"
 	| "too_large"
+	| "unsupported_item"
 	| "framework_mismatch";
 
 /** An entry of a registry's `registry.json` */

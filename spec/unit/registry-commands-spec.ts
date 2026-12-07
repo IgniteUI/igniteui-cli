@@ -187,6 +187,38 @@ describe("Unit - Registry commands", () => {
 			expect(process.exitCode).toBe(1);
 		});
 
+		it("refuses a name with a folder outside the project before asking the registry", async () => {
+			const exit = spyOn(process, "exit");
+			for (const hostile of ["../../x/orders", "/orders", "C:\\x\\orders", "a/../../orders", ".github/orders"]) {
+				process.exitCode = undefined;
+				await addCmd.handler(args({ template: "@acme/orders-grid", name: hostile, skipRoute: true, yes: true }));
+
+				expect(process.exitCode as unknown).withContext(hostile).toBe(1);
+				expect(errors.pop()).withContext(hostile).toContain("folder in the name is not valid");
+			}
+			expect(exit).not.toHaveBeenCalled();
+			expect(Util.error).not.toHaveBeenCalled();
+			expect(globalThis.fetch).not.toHaveBeenCalled();
+			expect(JSON.stringify(analytics.calls.allArgs())).not.toContain("orders");
+			expect(fs.readdirSync(root).sort()).toEqual(["home", "project"]);
+		});
+
+		it("adds to a folder inside the project", async () => {
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "reports/Open Orders", skipRoute: true, yes: true }));
+
+			expect(errors).toEqual([]);
+			expect(fs.existsSync(path.join(project, "src/app/reports/open-orders/open-orders.tsx"))).toBeTrue();
+		});
+
+		it("refuses an item of a type this version does not know", async () => {
+			routes["https://templates.example/r/orders-grid.json"] = item({ type: "theme" });
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", skipRoute: true, yes: true }));
+
+			expect(process.exitCode).toBe(1);
+			expect(errors.join("")).toContain("try a newer one");
+			expect(fs.existsSync(path.join(project, "src"))).toBeFalse();
+		});
+
 		it("is limited to React and Web Components projects", async () => {
 			writeConfig({ project: { framework: "angular", projectType: "igx-ts", components: [] } });
 			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", yes: true }));
@@ -250,6 +282,17 @@ describe("Unit - Registry commands", () => {
 			expect(errors.length).toBe(4);
 			expect(process.exitCode).toBe(1);
 			expect(readConfig().registries).toEqual({ "@acme": REGISTRY_URL });
+		});
+
+		it("lists an entry it cannot read by its address only", () => {
+			writeConfig({ registries: { "@bad": { url: "http://templates.example/x", headers: { Authorization: "Bearer secret" } }, "@worse": { ref: 1 } } });
+			subcommand("list")(args({}));
+
+			const output = logs.join("\n");
+			expect(output).toContain("http://templates.example/x (not valid)");
+			expect(output).toContain("@worse");
+			expect(output).not.toContain("secret");
+			expect(output).not.toContain("{");
 		});
 
 		it("writes the global config with --global", () => {

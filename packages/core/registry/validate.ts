@@ -87,6 +87,11 @@ function packageSpec(value: unknown): string {
 	return value;
 }
 
+/** Items without a `type` are templates; other kinds are for a newer CLI */
+function isTemplateType(value: unknown): boolean {
+	return value === undefined || value === "template";
+}
+
 function record(raw: unknown, what: string): { [key: string]: unknown } {
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
 		invalid(`${what} is not a JSON object.`);
@@ -100,8 +105,8 @@ export function validateIndex(raw: unknown): RegistryIndex {
 		invalid(`The registry index must have an "items" list of up to ${REGISTRY_LIMITS.indexItems} entries.`);
 	}
 	return {
-		items: items.map((entry): RegistryIndexItem => {
-			const item = record(entry, "An entry of the registry index");
+		items: items.map(entry => record(entry, "An entry of the registry index")).filter(item => isTemplateType(item.type))
+		.map((item): RegistryIndexItem => {
 			if (typeof item.id !== "string" || !ITEM_ID_PATTERN.test(item.id)) {
 				invalid(`The registry index has an entry with an id that is not allowed.`);
 			}
@@ -141,6 +146,10 @@ export function validateItem(raw: unknown, files: RegistryItemFile[], expectedId
 	const meta = record(raw, "The registry item");
 	if (meta.id !== expectedId) {
 		invalid(`The registry answered with a different item than "${expectedId}".`);
+	}
+	if (!isTemplateType(meta.type)) {
+		throw new RegistryError("unsupported_item",
+			`"${expectedId}" is not a template (${text(String(meta.type), "type")}). This version of the CLI can't add it; try a newer one.`);
 	}
 	const version = meta.version ?? fallbackVersion;
 	if (typeof version !== "string" || !VERSION_PATTERN.test(version)) {

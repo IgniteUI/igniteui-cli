@@ -167,7 +167,7 @@ A GitHub registry has a `registry.json` at its root and one template folder per 
   "files": [{ "path": "src/app/__path__/__filePrefix__.tsx", "content": "..." }]
 }
 ```
-Binary files set `"encoding": "base64"`. In a GitHub `registry.json` an item may name its folder with `path`; the folder is the `id` otherwise.
+Binary files set `"encoding": "base64"`. In a GitHub `registry.json` an item may name its folder with `path`; the folder is the `id` otherwise. An entry or item may set `"type"`; without it, or with `"template"`, it is a template, and entries of any other type are skipped.
 
 ### Build and run
 ```bash

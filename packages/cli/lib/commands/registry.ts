@@ -27,7 +27,9 @@ function describe(entry: RegistryConfigEntry): string {
 	try {
 		return createRegistrySource(entry).location;
 	} catch {
-		return `${typeof entry === "string" ? entry : JSON.stringify(entry)} (not valid)`;
+		// the address only: other fields of an entry are not for the terminal
+		const url = typeof entry === "string" ? entry : entry?.url;
+		return typeof url === "string" ? `${url} (not valid)` : "(not valid)";
 	}
 }
 
