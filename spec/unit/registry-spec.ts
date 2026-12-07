@@ -388,6 +388,102 @@ describe("Unit - Template registries", () => {
 		});
 	});
 
+	describe("proxy", () => {
+		const http = require("http");
+		const variables = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy", "NODE_USE_ENV_PROXY"];
+		let saved: { [name: string]: string | undefined };
+		let proxy: any;
+		let direct: any;
+		let tunnels: string[];
+		const listen = (server: any) => new Promise<string>(resolve =>
+			server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${server.address().port}`)));
+		const close = (server: any) => new Promise<void>(resolve => {
+			server.closeAllConnections();
+			server.close(() => resolve());
+		});
+
+		beforeEach(async () => {
+			saved = {};
+			for (const name of variables) {
+				saved[name] = process.env[name];
+				delete process.env[name];
+			}
+			tunnels = [];
+			// refuses every tunnel: enough to see which requests are sent its way
+			proxy = http.createServer((_request: unknown, response: any) => { response.writeHead(502); response.end(); });
+			proxy.on("connect", (request: { url: string }, socket: any) => {
+				tunnels.push(request.url);
+				socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+			});
+			direct = http.createServer((_request: unknown, response: any) => response.end("direct"));
+			process.env.HTTPS_PROXY = process.env.HTTP_PROXY = await listen(proxy);
+		});
+
+		afterEach(async () => {
+			for (const name of variables) {
+				if (saved[name] === undefined) {
+					delete process.env[name];
+				} else {
+					process.env[name] = saved[name];
+				}
+			}
+			await close(proxy);
+			await close(direct);
+		});
+
+		it("sends registry requests through the proxy of the environment and leaves other requests alone", async () => {
+			if (typeof http.setGlobalProxyFromEnv !== "function") {
+				pending("this Node version cannot switch the proxy on at runtime");
+			}
+			const directUrl = await listen(direct);
+			expect(await (await fetch(directUrl)).text()).toBe("direct");
+			expect(tunnels).toEqual([]);
+
+			const error = await rejection(registryGet("https://templates.example/r/registry.json"));
+			expect(error.code).toBe("network");
+			expect(error.message).not.toContain("NODE_USE_ENV_PROXY");
+			expect(tunnels).toEqual(["templates.example:443"]);
+
+			expect(await (await fetch(directUrl)).text()).toBe("direct");
+			expect(tunnels).toEqual(["templates.example:443"]);
+		});
+
+		it("leaves the proxy to Node when it was started with its own switch", async () => {
+			process.env.NODE_USE_ENV_PROXY = "1";
+			const setFromEnv = spyOn(http, "setGlobalProxyFromEnv");
+			spyOn(globalThis, "fetch").and.rejectWith(new Error("fetch failed"));
+
+			const error = await rejection(registryGet("https://templates.example/r/registry.json"));
+			expect(setFromEnv).not.toHaveBeenCalled();
+			expect(error.message).not.toContain("NODE_USE_ENV_PROXY");
+		});
+
+		it("goes on without a proxy when Node refuses the switch", async () => {
+			spyOn(http, "setGlobalProxyFromEnv").and.throwError("changed in this version");
+			spyOn(globalThis, "fetch").and.resolveTo(json({ ok: true }));
+
+			expect(JSON.parse((await registryGet("https://templates.example/r/registry.json")).toString())).toEqual({ ok: true });
+		});
+
+		it("names the switch to set on a Node version that has no runtime one", async () => {
+			const original = http.setGlobalProxyFromEnv;
+			http.setGlobalProxyFromEnv = undefined;
+			spyOn(globalThis, "fetch").and.rejectWith(new Error("fetch failed"));
+			try {
+				const error = await rejection(registryGet("https://templates.example/r/registry.json"));
+				expect(error.message).toContain("Could not reach templates.example");
+				expect(error.message).toContain("NODE_USE_ENV_PROXY=1");
+
+				delete process.env.HTTPS_PROXY;
+				delete process.env.HTTP_PROXY;
+				expect((await rejection(registryGet("https://templates.example/r/registry.json"))).message)
+					.not.toContain("NODE_USE_ENV_PROXY");
+			} finally {
+				http.setGlobalProxyFromEnv = original;
+			}
+		});
+	});
+
 	describe("sources", () => {
 		it("picks the source from the config entry", () => {
 			expect(createRegistrySource("https://t.example/r/{name}.json")).toBeInstanceOf(HttpRegistrySource);

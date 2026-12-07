@@ -156,6 +156,8 @@ ig add @acme/orders-grid orders
 
 Registries are stored under `registries` in `ignite-ui-cli.json`; `ig registry add --global` keeps them for every project, and `ig registry list` and `ig registry remove <namespace>` manage them. Templates from a registry are supported in Angular, React and Web Components projects. In an Angular project the schematic takes them too: `ng g @igniteui/angular-schematics:component @acme/orders-grid orders`. Registries are public for now: no credentials are sent.
 
+Behind a proxy, registry requests follow the `HTTPS_PROXY` and `NO_PROXY` environment variables (Node 24.14 or newer; on an older version also set `NODE_USE_ENV_PROXY=1`). The `proxy` and `https-proxy` settings of npm are not read.
+
 A GitHub registry has a `registry.json` at its root and one template folder per item (`template.json` and `files/`, the layout `ig generate template` creates). An HTTPS registry serves `registry.json` and one JSON file per item, each at the URL with `{name}` replaced:
 ```json
 { "items": [{ "id": "orders-grid", "name": "Orders grid", "description": "Orders with filtering", "framework": "react", "projectType": "igr-ts", "version": "1.2.0" }] }
