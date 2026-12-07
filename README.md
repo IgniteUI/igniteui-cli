@@ -175,15 +175,17 @@ ig ai-config
 
 You will be prompted with two selections:
 - **AI agents** — which tools to generate skill and instruction files for (Generic and Claude are selected by default)
-- **Coding assistants** — which assistants to configure MCP servers for (general `.mcp.json` is selected by default, compatible with Claude Code, VS Code, and others)
+- **Coding assistants** — which assistants to configure MCP servers for (the workspace-root `.mcp.json` is selected by default; VS Code, Claude Code, GitHub Copilot and others read it)
 
 You can also pass options directly:
 
 ```bash
-ig ai-config --agents claude copilot generic --assistants vscode cursor
+ig ai-config --agents claude copilot generic --assistants generic cursor
 ```
 
-This creates or updates the assistant-specific MCP config file (e.g. `.mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json`) with entries for the [Ignite UI MCP](#mcp-server) and `igniteui-theming` MCP servers (existing servers are preserved), copies AI coding skill files from installed Ignite UI packages, and generates agent-specific instruction files (e.g. `CLAUDE.md`, `AGENTS.md`).
+This creates or updates the assistant-specific MCP config file (`.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json` or `.junie/mcp/mcp.json`) with entries for the [Ignite UI MCP](#mcp-server) and `igniteui-theming` MCP servers (existing servers are preserved), copies AI coding skill files from installed Ignite UI packages, and generates agent-specific instruction files (e.g. `CLAUDE.md`, `AGENTS.md`). Entries in `.mcp.json` are written under `mcpServers` with `"type": "stdio"`, as the [VS Code MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) shows them.
+
+VS Code reads the workspace-root `.mcp.json`, so `ig ai-config` no longer writes `.vscode/mcp.json`, which VS Code reads only in its deprecated Local harness. `--assistants vscode` is still accepted and writes `.mcp.json`. An existing `.vscode/mcp.json` is left as it is. When it lists the Ignite UI servers, `ig ai-config` prints a note and `ig doctor` warns: once `.mcp.json` lists them too, you can remove them from `.vscode/mcp.json`; until then, `ig ai-config --assistants generic` adds them to `.mcp.json`.
 
 The skills carry the metadata that [`gh skill`](https://cli.github.com/manual/gh_skill) (GitHub CLI) tracks installed skills by, so `gh skill list` shows the Ignite UI repository each one comes from:
 

@@ -1,9 +1,9 @@
-import { AI_AGENT_CHOICES, AI_ASSISTANT_CHOICES, AIAgentTarget, type AiCodingAssistant, App, type BaseTemplateManager, GoogleAnalytics, PackageManager, ProjectConfig, ProjectLibrary, TEMPLATE_MANAGER, Util } from "@igniteui/cli-core";
+import { AI_AGENT_CHOICES, AIAgentTarget, type AiCodingAssistantOption, App, type BaseTemplateManager, GoogleAnalytics, PackageManager, ProjectConfig, ProjectLibrary, TEMPLATE_MANAGER, Util } from "@igniteui/cli-core";
 import * as path from "path";
 import { PromptSession } from "./../PromptSession";
 import { NewCommandType, PositionalArgs } from "./types";
 import { ArgumentsCamelCase, Choices } from "yargs";
-import { configure, configureSkills } from "./ai-config";
+import { AI_ASSISTANT_OPTION_CHOICES, configure, configureSkills } from "./ai-config";
 
 // explicit typing because `type: "string"` will be inferred as `type: string` which yargs will not like
 const _framework: {
@@ -88,7 +88,7 @@ const command: NewCommandType = {
 			})
 			.option("assistants", {
 				describe: "Coding assistant(s) to configure MCP servers for",
-				choices: [...AI_ASSISTANT_CHOICES, "none"] as string[],
+				choices: AI_ASSISTANT_OPTION_CHOICES,
 				type: "array"
 			})
 			.example("$0 new my-app", "Scaffold a new project interactively")
@@ -213,7 +213,7 @@ const command: NewCommandType = {
 			}
 			await configure(argv.framework!, {
 				agents: argv.agents as (AIAgentTarget | "none")[],
-				assistants: argv.assistants as (AiCodingAssistant | "none")[]
+				assistants: argv.assistants as AiCodingAssistantOption[]
 			});
 			process.chdir("..");
 
@@ -238,7 +238,7 @@ const command: NewCommandType = {
 		process.chdir(argv.name);
 		const { agents } = await configure(argv.framework!, {
 			agents: argv.agents as (AIAgentTarget | "none")[],
-			assistants: argv.assistants as (AiCodingAssistant | "none")[],
+			assistants: argv.assistants as AiCodingAssistantOption[],
 			skills: !skillsAfterInstall
 		});
 		process.chdir("..");

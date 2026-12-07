@@ -387,8 +387,8 @@ describe("Schematics ng-new", () => {
 			expect(e.exists(mcpFilePath)).toBeTruthy();
 			const content = JSON.parse(e.readContent(mcpFilePath));
 			// ng-new projects list @igniteui/angular-schematics instead of igniteui-cli, so the server package is started directly
-			expect(content.mcpServers["igniteui-cli"]).toEqual({ command: "npx", args: ["-y", "@igniteui/mcp-server"] });
-			expect(content.mcpServers["igniteui-theming"]).toEqual({ command: "npx", args: ["-y", "igniteui-theming", "igniteui-theming-mcp"] });
+			expect(content.mcpServers["igniteui-cli"]).toEqual({ type: "stdio", command: "npx", args: ["-y", "@igniteui/mcp-server"] });
+			expect(content.mcpServers["igniteui-theming"]).toEqual({ type: "stdio", command: "npx", args: ["-y", "igniteui-theming", "igniteui-theming-mcp"] });
 		});
 	});
 });

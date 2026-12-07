@@ -80,7 +80,7 @@ describe("Help command", () => {
 					[array] [choices: "generic", "claude", "copilot", "cursor", "codex",
 											"windsurf", "gemini", "junie", "none"]
 				--assistants          Coding assistant(s) to configure MCP servers for
-					[array] [choices: "generic", "vscode", "cursor", "gemini", "junie",
+					[array] [choices: "generic", "cursor", "gemini", "junie", "vscode",
 																			"none"]
 
 			Examples:
@@ -295,7 +295,7 @@ describe("Help command", () => {
 			--agents      AI agents/tools to generate configuration files for          [array]
 				[choices: "generic", "claude", "copilot", "cursor", "codex", "windsurf", "gemini", "junie", "none"]
 			--assistants  Coding assistant(s) to configure MCP servers for             [array]
-				[choices: "generic", "vscode", "cursor", "gemini", "junie", "none"]
+				[choices: "generic", "cursor", "gemini", "junie", "vscode", "none"]
 		-f, --framework   Manually set project framework to configure AI for.          [string]
 			[choices: "angular", "blazor", "react", "webcomponents"]`;
 
