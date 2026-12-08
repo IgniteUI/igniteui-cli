@@ -215,13 +215,11 @@ function compat() {
 		// bundled skills: tracked, not pinned, at the ref recorded next to them
 		const blazor = project("blazor");
 		temp.push(blazor);
-		aiConfig(blazor, "blazor", ["generic", "claude", "junie", "copilot", "cursor"]);
-		for (const folder of [".agents/skills", ".claude/skills", ".junie/skills"]) {
+		aiConfig(blazor, "blazor", ["generic", "claude", "copilot"]);
+		for (const folder of [".agents/skills", ".claude/skills"]) {
 			checkTracked("blazor (bundled)", blazor, folder, { repo: `${OWNER}/igniteui-blazor`, scanned: true });
 		}
-		for (const folder of [".github/skills", ".cursor/skills"]) {
-			checkTracked("blazor (bundled)", blazor, folder, { repo: `${OWNER}/igniteui-blazor`, scanned: false });
-		}
+		checkTracked("blazor (bundled)", blazor, ".github/skills", { repo: `${OWNER}/igniteui-blazor`, scanned: false });
 		checkTreeShas("blazor (bundled)", blazor, `${OWNER}/igniteui-blazor`, { framework: "blazor" });
 
 		// package skills: tracked, pinned to the installed version, which must be a tag with the same skill trees

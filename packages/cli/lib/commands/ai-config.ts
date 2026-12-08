@@ -2,6 +2,8 @@ import {
 	configureMcpServers,
 	AI_AGENT_LABELS,
 	AI_AGENT_CHOICES,
+	AI_AGENT_PROMPT_CHOICES,
+	type AIAgentPromptChoice,
 	type AIAgentTarget,
 	copyAgentInstructionFiles,
 	copyAISkillsToProject,
@@ -19,7 +21,7 @@ import {
 	type BaseTemplateManager,
 	TEMPLATE_MANAGER,
 	type AISkillsCopyResult,
-	getSkillsDir,
+	getSkillsDirs,
 	isScannedByGhSkill,
 	type SkillsSource,
 } from "@igniteui/cli-core";
@@ -119,7 +121,9 @@ export function configureSkills(agents: AIAgentTarget[], framework: string, verb
 		Util.log("  These skills follow your installed Ignite UI version. To move them, update the package and run ig ai-config again.");
 	}
 
-	const unscanned = agents.filter(a => !isScannedByGhSkill(a)).map(getSkillsDir);
+	result.notes?.forEach(note => Util.log(note));
+
+	const unscanned = getSkillsDirs(agents.filter(a => !isScannedByGhSkill(a)));
 	if (unscanned.length && result.sources.some(source => source.github)) {
 		Util.log(`gh skill does not look in ${unscanned.join(", ")} by default. Pass the folder, e.g. ` +
 			`gh skill list --dir ${unscanned[0]} or gh skill update --dir ${unscanned[0]}`);
@@ -133,10 +137,14 @@ export function configureInstructions(agents: AIAgentTarget[], framework: string
 	if (verbose) {
 		logFileActions(result);
 	}
+	result.notes?.forEach(note => Util.log(note));
 	logResultSummary(result, "instruction");
 }
 
 type AIAgentOption = AIAgentTarget | "none";
+
+/** Values `--agents` accepts: every agent, also those the prompt leaves out, and `none` */
+export const AI_AGENT_OPTION_CHOICES: string[] = [...AI_AGENT_CHOICES, "none"];
 
 /** Values `--assistants` accepts: the choices, then the aliases the prompt leaves out */
 export const AI_ASSISTANT_OPTION_CHOICES: string[] = [...AI_ASSISTANT_CHOICES, ...Object.keys(AI_ASSISTANT_ALIASES), "none"];
@@ -179,12 +187,12 @@ export async function configure(framework: string, options: ConfigureOptions = {
 	return { agents: resolvedAgents, assistants: resolvedAssistants };
 }
 
-const AI_AGENT_CHECKBOX_DEFAULTS: AIAgentTarget[] = ["generic", "claude"];
+const AI_AGENT_CHECKBOX_DEFAULTS: AIAgentPromptChoice[] = ["generic", "claude"];
 const AI_ASSISTANT_CHECKBOX_DEFAULTS: AiCodingAssistant[] = ["generic"];
 
 const AI_AGENT_CHECKBOX_CHOICES = [
 	{ value: "none", name: "None (skip skills and instructions)" },
-	...AI_AGENT_CHOICES.map(agent => ({
+	...AI_AGENT_PROMPT_CHOICES.map(agent => ({
 		value: agent,
 		name: AI_AGENT_LABELS[agent],
 		checked: AI_AGENT_CHECKBOX_DEFAULTS.includes(agent)
@@ -252,7 +260,7 @@ const command: CommandModule = {
 		.usage("")
 		.option("agents", {
 			describe: "AI agents/tools to generate configuration files for",
-			choices: [...AI_AGENT_CHOICES, "none"] as string[],
+			choices: AI_AGENT_OPTION_CHOICES,
 			type: "array"
 		})
 		.option("assistants", {
