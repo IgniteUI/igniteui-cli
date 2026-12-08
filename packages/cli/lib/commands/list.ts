@@ -1,5 +1,5 @@
 import {
-	App, BaseTemplateManager, Config, Framework, GoogleAnalytics, ProjectConfig, ProjectLibrary, RegistryError, resolveRegistry,
+	App, BaseTemplateManager, Config, Framework, getConfiguredRegistries, GoogleAnalytics, ProjectConfig, ProjectLibrary, RegistryError, resolveRegistry,
 	TEMPLATE_MANAGER, Util
 } from "@igniteui/cli-core";
 import { CommandType, PositionalArgs } from "./types";
@@ -59,6 +59,10 @@ const command: CommandType = {
 				return Util.error("'--type' requires '--framework'", "red");
 			}
 			return listAllFrameworks();
+		}
+
+		if (argv.framework === "custom") {
+			return listProjectRegistries(argv.type).then(() => undefined);
 		}
 
 		const templatesByGroup: { [group: string]: { id: string, description: string }[] } = {};
@@ -129,6 +133,29 @@ const command: CommandType = {
 		}
 	}
 };
+
+/**
+ * Lists what the configured registries have for a project of the custom framework, which has no
+ * templates in the CLI itself.
+ * @returns whether a registry is configured
+ */
+export async function listProjectRegistries(projectType?: string): Promise<boolean> {
+	let registries;
+	try {
+		registries = getConfiguredRegistries();
+	} catch {
+		registries = [] as ReturnType<typeof getConfiguredRegistries>;
+	}
+	if (!registries.length) {
+		Util.log("This project takes its templates from a template registry, and none is configured. " +
+			"Add one with: ig registry add <namespace> <url>");
+		return false;
+	}
+	for (const { namespace } of registries) {
+		await listRegistry(namespace, "custom", projectType);
+	}
+	return true;
+}
 
 /** Lists a registry's templates, only those for the framework and project type when they are known */
 async function listRegistry(namespace: string, framework?: string, projectType?: string): Promise<void> {

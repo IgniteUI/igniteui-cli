@@ -198,6 +198,8 @@ ig new my-app --template @acme/vue-starter
 
 The new project's `ignite-ui-cli.json` records the template and the registry's address (never its headers), so `ig add @acme/<template> <name>` works in it for everyone who clones it. With a registry in the global configuration, the `ig new` wizard offers "From a template registry" next to the frameworks.
 
+In a project of another framework the other commands use the project's own npm scripts: `ig start` runs `dev`, or `start` when there is no `dev` (`--port` is passed on only when given), `ig build` installs the packages and runs `build`, `ig test` runs `test`. `ig list` and `ig add` without arguments list the templates the configured registries have for the project. `ig upgrade-packages` and `ig ai-config` do not apply to such a project and say so.
+
 #### Publishing a registry
 A registry is built from a folder with one folder per template, each with a `template.json` and a `files/` folder. `ig generate template` creates such a folder:
 ```bash

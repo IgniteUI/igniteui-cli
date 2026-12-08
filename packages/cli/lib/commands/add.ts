@@ -5,6 +5,7 @@ import {
 } from "@igniteui/cli-core";
 import { PromptSession } from "./../PromptSession";
 import { CUSTOM_FRAMEWORK } from "../templates/CustomTemplate";
+import { listProjectRegistries } from "./list";
 import { AddCommandType, PositionalArgs } from "./types";
 import { ArgumentsCamelCase, Argv } from "yargs";
 
@@ -60,7 +61,7 @@ async function addFromRegistry(
 		ec: "$ig add",
 		ea: "registry template",
 		cd1: framework,
-		cd2: projectType
+		cd2: custom ? undefined : projectType
 	});
 
 	// the files of the plan, not the cache folder: what is written is what was shown
@@ -172,8 +173,9 @@ const command: AddCommandType = {
 		) as ProjectLibrary;
 
 		if (!argv.template && !argv.name && framework.id === CUSTOM_FRAMEWORK) {
-			Util.log("This project takes templates from a template registry. List them with: ig list --registry <namespace>");
-			Util.log("Add one with: ig add <namespace>/<template> <name>");
+			if (await listProjectRegistries(config.project.projectType)) {
+				Util.log("Add one with: ig add <namespace>/<template> <name>");
+			}
 			return;
 		}
 		if (!argv.template && !argv.name) {

@@ -36,7 +36,7 @@ const command: TestCommandType = {
 				ec: "$ig test",
 				ea: `e2e: ${argv.e2e};`,
 				cd1: project.framework,
-				cd2: project.projectType,
+				cd2: project.framework === "custom" ? undefined : project.projectType,
 				cd11: !!project.skipGit,
 				cd14: project.theme
 			});

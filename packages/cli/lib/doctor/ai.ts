@@ -71,6 +71,8 @@ export async function aiChecks(context: DoctorContext): Promise<CheckResult[]> {
 		results.push({ id: "ai-project", group: GROUP, status: "skip", detail: "Not in an Ignite UI project" });
 	} else if (context.framework === "jquery") {
 		results.push({ id: "ai-project", group: GROUP, status: "skip", detail: "Not available for jQuery projects" });
+	} else if ((context.framework as string) === "custom") {
+		results.push({ id: "ai-project", group: GROUP, status: "skip", detail: "Not available for a project of another framework" });
 	} else {
 		results.push(checkMcpConfig(), checkInstructions(), checkSkills());
 	}

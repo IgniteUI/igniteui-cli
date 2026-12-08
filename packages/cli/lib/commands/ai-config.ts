@@ -275,6 +275,10 @@ const command: CommandModule = {
 				return Util.error("Please provide --framework argument.", "red");
 			}
 		}
+		if (framework === "custom") {
+			return Util.log("The AI skills, instructions and MCP servers of the CLI are for Ignite UI projects. " +
+				"There is nothing to configure for this project; pass --framework to configure it for an Ignite UI framework.");
+		}
 		if (!getTemplateManager()?.getFrameworkById(framework)) {
 			return Util.error("Framework not supported", "red");
 		}
