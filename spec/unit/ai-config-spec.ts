@@ -991,6 +991,18 @@ describe("Unit - ai-config command", () => {
 				]);
 			});
 
+			it("notes skills an earlier version wrote, also when gh skill manages the skill in .agents/skills", () => {
+				useBundledSkills({
+					".agents/skills/grids/SKILL.md": GH_MANAGED,
+					".cursor/skills/grids/SKILL.md": SKILL
+				});
+
+				configureSkills(["generic"], "blazor", false);
+
+				expect(Util.log).toHaveBeenCalledWith("  .agents/skills/grids");
+				expect(Util.log).toHaveBeenCalledWith(jasmine.stringMatching(/^\.cursor\/skills holds copies of the Ignite UI skills/));
+			});
+
 			it("notes skills an earlier version wrote to an agent's own folder, also when not verbose", () => {
 				usePackageSkills({ ".junie/skills/grids/SKILL.md": SKILL });
 

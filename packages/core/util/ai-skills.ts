@@ -367,12 +367,15 @@ export function copyAISkillsToProject(agents: AIAgentTarget[], framework: string
 		}
 
 		if (writesGeneric) {
-			// the skills of this source that the generic folder has after this run
+			// the skills of this source that are current in the generic folder after this run: written or already the same,
+			// or left as they are because gh skill manages them; not a skill whose update failed, which may be outdated
 			const genericOut = multiRoot ? `${genericDir}/${pkgDirName}` : genericDir;
+			const handled = new Set(result.details.map(detail => detail.path));
+			const keptByGhSkill = new Set(result.managedExternally);
 			const skillDirs = files
 				.filter(f => /^[^/]+\/SKILL\.md$/.test(f.rel))
 				.map(f => path.posix.dirname(f.rel))
-				.filter(skillDir => destFs.fileExists(`${genericOut}/${skillDir}/${AI_SKILL_FILE}`));
+				.filter(skillDir => handled.has(`${genericOut}/${skillDir}/${AI_SKILL_FILE}`) || keptByGhSkill.has(`${genericOut}/${skillDir}`));
 			// earlier versions put a package's skills in a folder of its own when several packages had skills
 			const packageDir = source.type === "package" ? path.basename(path.dirname(skillsRoot)) : null;
 			for (const legacy of AI_LEGACY_LOCATIONS.filter(l => l.kind === "skillsDir")) {

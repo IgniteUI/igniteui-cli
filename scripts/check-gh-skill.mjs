@@ -243,10 +243,11 @@ function compat() {
 			execSync(`npm install ${name}@latest --legacy-peer-deps --ignore-scripts --no-audit --no-fund`, { cwd: dir, stdio: "ignore" });
 			const version = JSON.parse(readFileSync(join(dir, "node_modules", name, "package.json"), "utf8")).version;
 			const label = `${framework} (${name}@${version})`;
-			aiConfig(dir, framework, ["claude", "cursor"]);
+			// copilot: .github/skills is the folder gh skill does not scan, for this checkout and a published --cli alike
+			aiConfig(dir, framework, ["claude", "copilot"]);
 			const repo = `${OWNER}/${name}`;
 			checkTracked(label, dir, ".claude/skills", { repo, pinned: version, scanned: true });
-			checkTracked(label, dir, ".cursor/skills", { repo, pinned: version, scanned: false });
+			checkTracked(label, dir, ".github/skills", { repo, pinned: version, scanned: false });
 			checkTreeShas(label, dir, repo, { version });
 		}
 	} finally {
