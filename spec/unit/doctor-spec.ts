@@ -40,7 +40,7 @@ function mockFileSystem(files: Record<string, string | object> = {}, dirs: strin
 		},
 		writeFile: () => fail("the doctor must not write files"),
 		directoryExists: (dirPath) => dirs.includes(dirPath),
-		glob: () => []
+		glob: (dirPath) => Object.keys(files).filter(key => key.startsWith(`${dirPath}/`))
 	};
 	const getProjectLibrary = jasmine.createSpy("getProjectLibrary").and.callFake(
 		(framework: string, type?: string) => framework === "angular" && (!type || type === "igx-ts")
@@ -463,6 +463,41 @@ describe("Unit - Doctor", () => {
 			mockFileSystem({ ".claude/CLAUDE.md": "# rules" }, [".claude/skills"]);
 			expect(checkInstructions()).toEqual(jasmine.objectContaining({ status: "ok", detail: "Instructions: .claude/CLAUDE.md" }));
 			expect(checkSkills()).toEqual(jasmine.objectContaining({ status: "ok", detail: "Skills: .claude/skills" }));
+		});
+		it("warns when Ignite UI files are only where earlier versions wrote them", () => {
+			mockFileSystem({
+				".cursor/rules/cursor.mdc": "Use the igniteui-angular components.",
+				".cursor/skills/igniteui-angular-grids/SKILL.md": "# Grids"
+			}, [".cursor/skills"]);
+			expect(checkInstructions()).toEqual(jasmine.objectContaining({
+				status: "warn", fix: "Run: ig ai-config",
+				detail: "Instructions in .cursor/rules/cursor.mdc, where earlier versions of ig ai-config wrote them, and not in AGENTS.md"
+			}));
+			expect(checkSkills()).toEqual(jasmine.objectContaining({
+				status: "warn", fix: "Run: ig ai-config",
+				detail: "Skills in .cursor/skills, where earlier versions of ig ai-config wrote them, and not in .agents/skills"
+			}));
+		});
+		it("warns for an agent whose replacement is missing, also when another agent's files exist", () => {
+			mockFileSystem({ ".claude/CLAUDE.md": "# rules", ".gemini/GEMINI.md": "Use Ignite UI for React." }, [".claude/skills"]);
+			expect(checkInstructions()).toEqual(jasmine.objectContaining({
+				status: "warn",
+				detail: "Instructions in .gemini/GEMINI.md, where earlier versions of ig ai-config wrote them, and not in GEMINI.md"
+			}));
+			expect(checkSkills()).toEqual(jasmine.objectContaining({ status: "ok", detail: "Skills: .claude/skills" }));
+		});
+		it("ignores a user's own files in the locations earlier versions wrote", () => {
+			mockFileSystem({ ".junie/guidelines.md": "# Our team's rules", ".cursor/skills/my-skill/SKILL.md": "# Mine" }, [".cursor/skills"]);
+			expect(checkInstructions()).toEqual(jasmine.objectContaining({ status: "warn", detail: "No agent instruction file found" }));
+			expect(checkSkills()).toEqual(jasmine.objectContaining({ status: "warn", detail: "No agent skills folder found" }));
+		});
+		it("does not mention the locations of earlier versions when their replacements exist", () => {
+			mockFileSystem({
+				"AGENTS.md": "# rules", ".junie/guidelines.md": "Use igniteui-react.",
+				".junie/skills/igniteui-react-components/SKILL.md": "# Components"
+			}, [".agents/skills", ".junie/skills"]);
+			expect(checkInstructions()).toEqual(jasmine.objectContaining({ status: "ok", detail: "Instructions: AGENTS.md" }));
+			expect(checkSkills()).toEqual(jasmine.objectContaining({ status: "ok", detail: "Skills: .agents/skills" }));
 		});
 		it("passes when one configuration is complete and another is not", () => {
 			mockFileSystem({

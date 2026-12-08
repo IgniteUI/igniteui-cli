@@ -94,8 +94,9 @@ describe("cli-config schematic", () => {
 			 </body>`);
 		createIgPkgJson();
 		populatePkgJson();
-		spyOn(aiSkillsModule, "copyAISkillsToProject");
-		spyOn(aiSkillsModule, "copyAgentInstructionFiles");
+		const emptyResult = () => ({ found: 0, skipped: 0, failed: 0, details: [], sources: [], notes: [] });
+		spyOn(aiSkillsModule, "copyAISkillsToProject").and.callFake(emptyResult);
+		spyOn(aiSkillsModule, "copyAgentInstructionFiles").and.callFake(emptyResult);
 	});
 
 	it("should set the template manager correctly", async () => {
@@ -570,6 +571,17 @@ export const appConfig: ApplicationConfig = {
 
 			expect(aiSkillsModule.copyAISkillsToProject).toHaveBeenCalledWith(["generic"], "angular");
 			expect(aiSkillsModule.copyAgentInstructionFiles).toHaveBeenCalledWith(["generic"], "angular");
+		});
+
+		it("should log the notes on copies an earlier version wrote", async () => {
+			(aiSkillsModule.copyAISkillsToProject as jasmine.Spy).and.returnValue({ notes: ["skills note"] });
+			(aiSkillsModule.copyAgentInstructionFiles as jasmine.Spy).and.returnValue({ notes: ["instructions note"] });
+			const messages: string[] = [];
+			runner.logger.subscribe(entry => entry.level === "info" && messages.push(entry.message));
+
+			await runner.runSchematic("ai-config", { agents: ["generic"], assistants: ["none"] }, tree);
+
+			expect(messages).toEqual(["skills note", "instructions note"]);
 		});
 
 		it("should configure multiple agents", async () => {

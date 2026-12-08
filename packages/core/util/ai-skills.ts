@@ -11,61 +11,127 @@ import {
 import { TEMPLATE_MANAGER } from "./GlobalConstants";
 
 
+/** Every value `--agents` accepts besides `none` */
 export const AI_AGENT_CHOICES = ["generic", "claude", "copilot", "cursor", "codex", "windsurf", "gemini", "junie"] as const;
+/** A value of `--agents` besides `none` */
 export type AIAgentTarget = typeof AI_AGENT_CHOICES[number];
 
-const AI_AGENT_SKILLS_DIRS: Record<AIAgentTarget, string> = {
-	generic: ".agents/skills",
-	claude: ".claude/skills",
-	copilot: ".github/skills",
-	cursor: ".cursor/skills",
-	codex: ".codex/skills",
-	windsurf: ".windsurf/skills",
-	gemini: ".gemini/skills",
-	junie: ".junie/skills"
+/**
+ * The agents the prompts offer: one for each skills folder agents read, and Gemini, which reads
+ * `.agents/skills` but not `AGENTS.md` and so needs its own `GEMINI.md`. The other values are still
+ * accepted by `--agents` and write what `generic` writes.
+ */
+export const AI_AGENT_PROMPT_CHOICES = ["generic", "claude", "copilot", "gemini"] as const satisfies readonly AIAgentTarget[];
+/** An agent the prompts offer */
+export type AIAgentPromptChoice = typeof AI_AGENT_PROMPT_CHOICES[number];
+
+/** Where the files for an agent go in the project */
+interface AIAgentLocations {
+	/** The project-level skills folder */
+	skillsDir: string;
+	/** The instruction file, which gets the `AGENTS.md` template */
+	instructionFile: string;
+}
+
+const GENERIC_LOCATIONS: AIAgentLocations = { skillsDir: ".agents/skills", instructionFile: "AGENTS.md" };
+
+/** Cursor, Codex, Windsurf/Devin and Junie read the generic locations, so they get what `generic` writes */
+const AI_AGENT_LOCATIONS: Record<AIAgentTarget, AIAgentLocations> = {
+	generic: GENERIC_LOCATIONS,
+	claude: { skillsDir: ".claude/skills", instructionFile: ".claude/CLAUDE.md" },
+	copilot: { skillsDir: ".github/skills", instructionFile: ".github/copilot-instructions.md" },
+	cursor: GENERIC_LOCATIONS,
+	codex: GENERIC_LOCATIONS,
+	windsurf: GENERIC_LOCATIONS,
+	gemini: { skillsDir: GENERIC_LOCATIONS.skillsDir, instructionFile: "GEMINI.md" },
+	junie: GENERIC_LOCATIONS
 };
 
-const AI_AGENT_INSTRUCTION_FILES: Record<AIAgentTarget, string> = {
-	generic: "AGENTS.md",
-	claude: ".claude/CLAUDE.md",
-	copilot: ".github/copilot-instructions.md",
-	cursor: ".cursor/rules/cursor.mdc",
-	codex: ".codex/instructions.md",
-	windsurf: ".windsurf/rules/guidelines.md",
-	gemini: ".gemini/GEMINI.md",
-	junie: ".junie/guidelines.md"
+/** Where earlier CLI versions wrote the files for the agents whose locations changed */
+const AI_AGENT_LEGACY_LOCATIONS: Partial<Record<AIAgentTarget, AIAgentLocations>> = {
+	cursor: { skillsDir: ".cursor/skills", instructionFile: ".cursor/rules/cursor.mdc" },
+	codex: { skillsDir: ".codex/skills", instructionFile: ".codex/instructions.md" },
+	windsurf: { skillsDir: ".windsurf/skills", instructionFile: ".windsurf/rules/guidelines.md" },
+	gemini: { skillsDir: ".gemini/skills", instructionFile: ".gemini/GEMINI.md" },
+	junie: { skillsDir: ".junie/skills", instructionFile: ".junie/guidelines.md" }
 };
+
+/** A skills folder or instruction file that earlier CLI versions wrote, and the one written in its place now */
+export interface AILegacyLocation {
+	/** `skillsDir` for a skills folder, `instructionFile` for an instruction file */
+	kind: keyof AIAgentLocations;
+	/** Where earlier versions wrote it */
+	path: string;
+	/** Where it is written now */
+	replacement: string;
+}
+
+/** The skills folders and instruction files that earlier CLI versions wrote, each with its replacement */
+export const AI_LEGACY_LOCATIONS: readonly AILegacyLocation[] = Object.entries(AI_AGENT_LEGACY_LOCATIONS)
+	.flatMap(([agent, legacy]) => (["skillsDir", "instructionFile"] as const).map(kind => ({
+		kind, path: legacy![kind], replacement: AI_AGENT_LOCATIONS[agent as AIAgentTarget][kind]
+	})));
+
+/** Whether a folder holds an Ignite UI skill: a skill folder named `igniteui-*`, directly in it or in a package folder */
+export function holdsIgniteUISkills(fs: IFileSystem, dir: string): boolean {
+	return fs.directoryExists(dir) && fs.glob(dir, "**/SKILL.md")
+		.some(file => /(^|\/)igniteui-[^/]+\/SKILL\.md$/.test(file.replace(/\\/g, "/")));
+}
+
+/** Whether a file holds Ignite UI instructions: it names Ignite UI or an `igniteui` package, as each `AGENTS.md` template does */
+export function holdsIgniteUIInstructions(fs: IFileSystem, file: string): boolean {
+	try {
+		return fs.fileExists(file) && /ignite\s?ui/i.test(fs.readFile(file));
+	} catch {
+		return false;
+	}
+}
 
 export const AI_AGENT_LABELS: Record<AIAgentTarget, string> = {
-	generic: "Generic (Add .agents/skills and AGENTS.md general for most assistants)",
+	generic: "Generic (Add .agents/skills and AGENTS.md: Codex, Cursor, Junie, Devin, Copilot and others)",
 	claude: "Claude (Add .claude/skills and CLAUDE.md)",
 	copilot: "Copilot (Add .github/skills and copilot-instructions.md)",
-	cursor: "Cursor (Add .cursor/skills and .cursor/rules/cursor.mdc)",
-	codex: "Codex (Add .codex/skills and .codex/instructions.md)",
-	windsurf: "Windsurf (Add .windsurf/skills and .windsurf/rules/guidelines.md)",
-	gemini: "Gemini (Add .gemini/skills and .gemini/GEMINI.md)",
-	junie: "Junie (Add .junie/skills and .junie/guidelines.md)"
+	cursor: "Cursor (Add .agents/skills and AGENTS.md)",
+	codex: "Codex (Add .agents/skills and AGENTS.md)",
+	windsurf: "Windsurf/Devin (Add .agents/skills and AGENTS.md)",
+	gemini: "Gemini (Add .agents/skills and GEMINI.md)",
+	junie: "Junie (Add .agents/skills and AGENTS.md)"
 };
+
+/** One location of each of the given agents, without duplicates */
+function uniqueLocations(targets: readonly AIAgentTarget[], kind: keyof AIAgentLocations): string[] {
+	return [...new Set(targets.map(target => AI_AGENT_LOCATIONS[target][kind]))];
+}
 
 /**
  * Returns the project-level skills directory for the given AI agent target.
  */
 export function getSkillsDir(target: AIAgentTarget): string {
-	return AI_AGENT_SKILLS_DIRS[target];
+	return AI_AGENT_LOCATIONS[target].skillsDir;
+}
+
+/** The project-level skills directories of the given agents, without duplicates */
+export function getSkillsDirs(targets: readonly AIAgentTarget[]): string[] {
+	return uniqueLocations(targets, "skillsDir");
 }
 
 const GH_SKILL_PROJECT_DIRS = [".agents/skills", ".claude/skills", ".junie/skills"];
 
 /** Whether a plain `gh skill list` / `gh skill update` in the project finds the agent's skills directory */
 export function isScannedByGhSkill(target: AIAgentTarget): boolean {
-	return GH_SKILL_PROJECT_DIRS.includes(AI_AGENT_SKILLS_DIRS[target]);
+	return GH_SKILL_PROJECT_DIRS.includes(getSkillsDir(target));
 }
 
 /**
  * Returns the agent-specific instruction file path for the given AI agent target.
  */
 export function getInstructionFilePath(target: AIAgentTarget): string {
-	return AI_AGENT_INSTRUCTION_FILES[target];
+	return AI_AGENT_LOCATIONS[target].instructionFile;
+}
+
+/** The instruction files of the given agents, without duplicates */
+export function getInstructionFilePaths(targets: readonly AIAgentTarget[]): string[] {
+	return uniqueLocations(targets, "instructionFile");
 }
 
 export type AIFileAction = "created" | "updated" | "skipped";
@@ -89,6 +155,8 @@ export interface AISkillsCopyResult {
 	untracked?: string[];
 	/** Skipped files that belong to a skill folder, as opposed to files next to the skill folders */
 	skippedInSkills?: number;
+	/** Notes on copies that earlier CLI versions wrote elsewhere and that were left as they are */
+	notes?: string[];
 }
 
 export type SkillsSourceType = "package" | "bundled";
@@ -188,6 +256,10 @@ export function copyAISkillsToProject(agents: AIAgentTarget[], framework: string
 
 	result.sources = skillsSources;
 	const multiRoot = skillsSources.length > 1;
+	const genericDir = GENERIC_LOCATIONS.skillsDir;
+	const writesGeneric = getSkillsDirs(agents).includes(genericDir);
+	/** Folders of earlier CLI versions that hold a skill the generic folder has now */
+	const legacyCopies = new Set<string>();
 
 	for (const source of skillsSources) {
 		// package skills are read through the App FS that found them, whose root may not be the cwd
@@ -237,8 +309,8 @@ export function copyAISkillsToProject(agents: AIAgentTarget[], framework: string
 			contents.set(file.rel, content);
 		}
 
-		for (const agent of agents) {
-			const outputDir = multiRoot ? `${getSkillsDir(agent)}/${pkgDirName}` : getSkillsDir(agent);
+		for (const skillsDir of getSkillsDirs(agents)) {
+			const outputDir = multiRoot ? `${skillsDir}/${pkgDirName}` : skillsDir;
 			const managed = new Map<string, boolean>();
 			/** Whether the skill folder in the project is one that `gh skill` installed or updated */
 			const isManagedExternally = (skillDir: string): boolean => {
@@ -293,8 +365,28 @@ export function copyAISkillsToProject(agents: AIAgentTarget[], framework: string
 				}
 			}
 		}
+
+		if (writesGeneric) {
+			// the skills of this source that the generic folder has after this run
+			const genericOut = multiRoot ? `${genericDir}/${pkgDirName}` : genericDir;
+			const skillDirs = files
+				.filter(f => /^[^/]+\/SKILL\.md$/.test(f.rel))
+				.map(f => path.posix.dirname(f.rel))
+				.filter(skillDir => destFs.fileExists(`${genericOut}/${skillDir}/${AI_SKILL_FILE}`));
+			// earlier versions put a package's skills in a folder of its own when several packages had skills
+			const packageDir = source.type === "package" ? path.basename(path.dirname(skillsRoot)) : null;
+			for (const legacy of AI_LEGACY_LOCATIONS.filter(l => l.kind === "skillsDir")) {
+				const roots = packageDir ? [legacy.path, `${legacy.path}/${packageDir}`] : [legacy.path];
+				if (skillDirs.some(skillDir => roots.some(root => destFs.fileExists(`${root}/${skillDir}/${AI_SKILL_FILE}`)))) {
+					legacyCopies.add(legacy.path);
+				}
+			}
+		}
 	}
 
+	result.notes = [...legacyCopies].map(dir => `${dir} holds copies of the Ignite UI skills, where earlier versions ` +
+		`wrote them. They are now in ${genericDir}, and ${dir} was left as it is: delete the Ignite UI skills in it, ` +
+		`so agents that read ${dir} don't load a second, possibly outdated copy.`);
 	return result;
 }
 
@@ -321,7 +413,7 @@ function resolveAgentsContent(framework: string): string | null {
  * @param agents – list of AI agent targets to create instruction files for
  */
 export function copyAgentInstructionFiles(agents: AIAgentTarget[], framework: string): AISkillsCopyResult {
-	const result: AISkillsCopyResult = { found: 0, skipped: 0, failed: 0, details: [], sources: [] };
+	const result: AISkillsCopyResult = { found: 0, skipped: 0, failed: 0, details: [], sources: [], notes: [] };
 	const content = resolveAgentsContent(framework);
 	if (!content) {
 		return result;
@@ -329,28 +421,29 @@ export function copyAgentInstructionFiles(agents: AIAgentTarget[], framework: st
 
 	const destFs = App.container.get<IFileSystem>(FS_TOKEN);
 
-	for (const agent of agents) {
+	for (const dest of getInstructionFilePaths(agents)) {
 		result.found++;
-		const dest = getInstructionFilePath(agent);
-		const fileContent = agent === "cursor"
-			? `---\ncontext: true\npriority: high\nscope: project\n---\n${content}`
-			: content;
 		try {
-			if (destFs.fileExists(dest)) {
-				const existing = destFs.readFile(dest);
-				if (existing === fileContent) {
-					result.skipped++;
-					result.details.push({ path: dest, action: "skipped" });
-					continue;
-				}
-				destFs.writeFile(dest, fileContent);
-				result.details.push({ path: dest, action: "updated" });
-			} else {
-				destFs.writeFile(dest, fileContent);
+			if (!destFs.fileExists(dest)) {
+				destFs.writeFile(dest, content);
 				result.details.push({ path: dest, action: "created" });
+			} else if (destFs.readFile(dest) === content) {
+				result.skipped++;
+				result.details.push({ path: dest, action: "skipped" });
+			} else {
+				destFs.writeFile(dest, content);
+				result.details.push({ path: dest, action: "updated" });
 			}
 		} catch {
 			result.failed++;
+			continue;
+		}
+		// dest has the instructions now, so a copy that earlier versions wrote elsewhere is a leftover
+		const leftovers = AI_LEGACY_LOCATIONS
+			.filter(l => l.kind === "instructionFile" && l.replacement === dest && holdsIgniteUIInstructions(destFs, l.path));
+		for (const legacy of leftovers) {
+			result.notes!.push(`Earlier versions wrote the Ignite UI instructions to ${legacy.path}; they are now in ${dest}. ` +
+				`${legacy.path} was left as it is: if it holds only those instructions, delete it.`);
 		}
 	}
 
