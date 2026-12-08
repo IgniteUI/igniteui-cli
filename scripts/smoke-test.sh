@@ -37,7 +37,9 @@ Usage: scripts/smoke-test.sh [options]
       --isolate           one project per component template (slow, for bisecting)
       --registry          also add a template from a fixture registry served over HTTPS on this
                           machine (ig registry add, then ig add @smoke/<item>); without
-                          --templates it is the only template added. Needs openssl
+                          --templates it is the only template added. Needs openssl.
+                          With -f custom it creates a Vue project from the fixture's project
+                          template (ig new --template @smoke/vue-starter) and adds a view to it
       --skip-build        scaffold and add only, no install/build
       --keep              keep the output directory even when everything passes
   -o, --out DIR           work directory (default: output/smoke)
@@ -57,6 +59,7 @@ EXAMPLES
   scripts/smoke-test.sh
   scripts/smoke-test.sh -f angular --isolate
   scripts/smoke-test.sh --registry
+  scripts/smoke-test.sh --registry -f custom
   scripts/smoke-test.sh -f angular,react,webcomponents,jquery,blazor --wizard each
 EOF
 }
@@ -104,7 +107,7 @@ strip_ansi() { sed $'s/\033\\[[0-9;]*[a-zA-Z]//g'; }
 fw_type() {
 	case "$1" in
 		angular) echo "igx-ts";; react) echo "igr-ts";; webcomponents) echo "igc-ts";;
-		jquery) echo "js";; blazor) echo "igb";;
+		jquery) echo "js";; blazor) echo "igb";; custom) echo "vue-ts";;
 		*) return 1;;
 	esac
 }
@@ -112,7 +115,7 @@ fw_type() {
 fw_short() {
 	case "$1" in
 		angular) echo "ng";; react) echo "rc";; webcomponents) echo "wc";;
-		jquery) echo "jq";; blazor) echo "bz";;
+		jquery) echo "jq";; blazor) echo "bz";; custom) echo "cu";;
 		*) echo "$1";;
 	esac
 }
@@ -290,6 +293,40 @@ add_registry_template() {
 	return 0
 }
 
+# registry_project <dirName> -> 0 ok
+# Creates a project of a framework the CLI has no templates for from the fixture's project template, adds
+# the fixture's view to it and checks what the CLI wrote. `ig new` reads the global configuration only,
+# so the CLI runs with a home folder made for the run and the user's own configuration is not touched.
+registry_project() {
+	local dir="$1" home="$OUT/home" log="$LOGS/$1-new.log" start=$SECONDS rc
+	rm -rf "$OUT/$dir" "$home"
+	mkdir -p "$home"
+
+	(
+		export HOME="$home" USERPROFILE="$home"
+		run_cli "$OUT" "$LOGS/$dir-registry-config.log" config set disableAnalytics true --global \
+			&& run_cli "$OUT" "$LOGS/$dir-registry-config.log" registry add @smoke "$REGISTRY_URL" --global \
+			&& run_cli "$OUT" "$log" new "$dir" --template @smoke/vue-starter --yes --skip-install --skip-git
+	)
+	finish_scaffold custom "$dir" "new" "@smoke/vue-starter" $? "$log" "$start" || return 1
+
+	# the registry comes from the project's own config by now: ig new wrote it there
+	log="$LOGS/$dir-add-registry.log"
+	start=$SECONDS
+	(export HOME="$home" USERPROFILE="$home"; run_cli "$OUT/$dir" "$log" add @smoke/vue-view registry-view --yes)
+	rc=$?
+	if [ $rc -ne 0 ] || log_has_error "$log" || [ ! -f "$OUT/$dir/src/views/registry-view.vue" ] \
+		|| [ ! -f "$OUT/$dir/.env.example" ] || [ ! -f "$OUT/$dir/.gitignore" ] \
+		|| ! grep -q "\"name\": \"$dir\"" "$OUT/$dir/package.json"; then
+		record custom "registry" "@smoke/vue-view" "FAIL" "$((SECONDS - start))"
+		echo "  ✗ add @smoke/vue-view  (see $log)"
+		return 1
+	fi
+	record custom "registry" "@smoke/vue-view" "PASS" "$((SECONDS - start))"
+	echo "  ✓ add @smoke/vue-view"
+	return 0
+}
+
 # install_and_build <framework> <dirName> -> 0 ok
 # a freshly scaffolded and installed project must have no failing checks; warnings are fine
 run_doctor() {
@@ -373,6 +410,13 @@ run_framework() {
 	echo ""
 	echo "=== $fw ($type) ==="
 
+	if [ "$fw" = "custom" ]; then
+		dir="$short-default"
+		registry_project "$dir" || return 1
+		install_and_build "$fw" "$dir" || return 1
+		return 0
+	fi
+
 	if [ -n "$WIZARD" ]; then
 		if ! ids="$(node "$ROOT/scripts/smoke-wizard.mjs" list "$fw" "$WIZARD")" || [ -z "$ids" ]; then
 			echo "  ✗ no wizard scenarios listed for $fw" >&2
@@ -453,8 +497,10 @@ done
 if [ "$REGISTRY" -eq 1 ]; then
 	command -v openssl >/dev/null || { echo "--registry needs openssl on PATH" >&2; exit 1; }
 	for fw in ${FRAMEWORKS//,/ }; do
-		case "$fw" in angular|react|webcomponents) ;; *) die "--registry supports angular, react and webcomponents, not $fw";; esac
+		case "$fw" in angular|react|webcomponents|custom) ;; *) die "--registry supports angular, react, webcomponents and custom, not $fw";; esac
 	done
+elif [[ ",$FRAMEWORKS," == *",custom,"* ]]; then
+	die "custom is a project from the fixture registry; pass --registry"
 fi
 if [[ ",$FRAMEWORKS," == *",blazor,"* ]] && ! command -v dotnet >/dev/null; then
 	echo "blazor requested but the .NET SDK is not on PATH" >&2

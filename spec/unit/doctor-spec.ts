@@ -651,6 +651,7 @@ describe("Unit - Doctor", () => {
 			const ids = async (overrides: Partial<DoctorContext>) => (await aiChecks(context(overrides))).map(x => x.id);
 			expect(await ids({ inProject: false })).toEqual(["mcp-server", "ai-project"]);
 			expect(await ids({ framework: "jquery" })).toEqual(["mcp-server", "ai-project"]);
+			expect(await ids({ framework: "custom" as never })).toEqual(["mcp-server", "ai-project"]);
 			expect(await ids({})).toEqual(["mcp-server", "mcp-config", "ai-instructions", "ai-skills"]);
 		});
 		it("fails when the bundled server is missing", async () => {
