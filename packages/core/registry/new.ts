@@ -1,0 +1,233 @@
+import * as fs from "fs";
+import * as path from "path";
+import { Util } from "../util/Util";
+import { ProjectConfig } from "../util/ProjectConfig";
+import { getConfiguredRegistries, resolveRegistry } from "./config";
+import { RegistryConfigEntry } from "./sources";
+import { FetchLike, RegistryError, RegistryProjectItem } from "./types";
+import { isProjectFilePath, isUtf8Text, parseRegistryId } from "./validate";
+
+const PACKAGE_FILE = "package.json";
+/** Scripts npm runs on its own when the packages of a project are installed */
+const INSTALL_SCRIPTS = ["preinstall", "install", "postinstall", "prepare"];
+const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
+const SHOWN = 20;
+
+/** Files that run code or change what tools do without being asked, by where they are in a project */
+const SENSITIVE_FILES: [RegExp, string][] = [
+	[/(^|\/)\.npmrc$/, "npm configuration"],
+	[/(^|\/)\.yarnrc(\.yml)?$/, "yarn configuration"],
+	[/(^|\/)\.pnpmfile\.c?js$/, "pnpm hooks"],
+	[/^\.github\/workflows\//, "CI workflow"],
+	[/^\.gitlab-ci\.yml$/, "CI pipeline"],
+	[/(^|\/)\.husky\//, "git hook"],
+	[/(^|\/)\.githooks\//, "git hook"],
+	[/^\.vscode\/tasks\.json$/, "editor tasks"],
+	[/^\.devcontainer\//, "dev container"]
+];
+
+export interface RegistryNewRequest {
+	/** `@namespace/id` */
+	template: string;
+	/** Name of the project and of its folder */
+	name: string;
+	fetch?: FetchLike;
+}
+
+export interface RegistryNewFile {
+	/** `/`-separated path in the project folder */
+	target: string;
+	content: Buffer;
+}
+
+/** Everything creating a project from a registry will do, worked out before anything is written */
+export interface RegistryNewPlan {
+	itemId: string;
+	namespace: string;
+	name: string;
+	templateName: string;
+	description: string;
+	version: string;
+	location: string;
+	framework: string;
+	projectType: string;
+	files: RegistryNewFile[];
+	/** Files of the kinds in `SENSITIVE_FILES`, with what they are */
+	sensitive: { path: string, kind: string }[];
+	/** Scripts of the project's package.json files that run on install */
+	installScripts: { file: string, name: string, command: string }[];
+	/** Dependencies that are not a version of a package of the npm registry */
+	foreignPackages: { file: string, name: string, source: string }[];
+	warnings: string[];
+	hasPackageFile: boolean;
+	/** Script to start the app with, when the project has one */
+	startScript?: string;
+	notes?: string;
+	/** The registry as the new project's config gets it: the address, never headers */
+	registry: RegistryConfigEntry;
+}
+
+/** For the terminal: one line without control characters */
+function shown(value: unknown, length = 200): string {
+	return String(value).replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").trim().slice(0, length);
+}
+
+function readPackageFiles(plan: RegistryNewPlan): void {
+	for (const file of plan.files.filter(x => x.target === PACKAGE_FILE || x.target.endsWith("/" + PACKAGE_FILE))) {
+		let manifest: { [key: string]: unknown };
+		try {
+			manifest = JSON.parse(file.content.toString("utf8"));
+			if (!manifest || typeof manifest !== "object") {
+				throw new Error();
+			}
+		} catch {
+			plan.warnings.push(`${file.target} is not JSON, so its scripts and packages could not be read.`);
+			continue;
+		}
+		const scripts = manifest.scripts && typeof manifest.scripts === "object" ? manifest.scripts as { [name: string]: unknown } : {};
+		for (const name of INSTALL_SCRIPTS.filter(x => scripts[x] !== undefined)) {
+			plan.installScripts.push({ file: file.target, name, command: shown(scripts[name]) });
+		}
+		if (file.target === PACKAGE_FILE) {
+			plan.startScript = ["dev", "start"].find(x => typeof scripts[x] === "string");
+		}
+		for (const field of DEPENDENCY_FIELDS) {
+			const packages = manifest[field] && typeof manifest[field] === "object" ? manifest[field] as { [name: string]: unknown } : {};
+			for (const [name, source] of Object.entries(packages)) {
+				// a version or range has none of these; a URL, a git repository, a file or an alias does
+				if (typeof source !== "string" || /[:\/]/.test(source)) {
+					plan.foreignPackages.push({ file: file.target, name: shown(name, 100), source: shown(source) });
+				}
+			}
+		}
+	}
+}
+
+/**
+ * Fetches and validates a project template and works out the files of the new project.
+ * Nothing is written. The registry is read from the global configuration: there is no project yet.
+ * @throws RegistryError
+ */
+export async function planRegistryNew(request: RegistryNewRequest): Promise<RegistryNewPlan> {
+	const reference = parseRegistryId(request.template);
+	if (!reference) {
+		throw new RegistryError("invalid_id",
+			`"${request.template}" is not a registry template. Use @namespace/template, e.g. @acme/starter.`);
+	}
+	const name = request.name.trim();
+	if (!Util.isAlphanumericExt(name)) {
+		throw new RegistryError("invalid_name", `Name '${name}' is not valid. `
+			+ "Name should start with a letter and can also contain numbers, dashes and spaces.");
+	}
+	const configured = getConfiguredRegistries("global").find(x => x.namespace === reference.namespace);
+	if (!configured) {
+		throw new RegistryError("registry_not_configured", `No registry is configured for ${reference.namespace}. ` +
+			`A project is created from a registry of the global configuration: ig registry add ${reference.namespace} <url> --global`);
+	}
+	const registry = resolveRegistry(reference.namespace, request.fetch, "global");
+	const item: RegistryProjectItem = await registry.getProject(reference.id);
+
+	const config = { name, "dash-name": Util.lowerDashed(name), "ClassName": Util.className(name), "cliVersion": Util.version() };
+	const pathConfig = Util.applyDelimiters(config, { start: "__", end: "__" });
+	const contentConfig = Util.applyDelimiters(config, { start: "$(", end: ")" });
+	const files: RegistryNewFile[] = [];
+	const seen = new Set<string>();
+	for (const file of item.files) {
+		const target = item.placeholders ? Util.applyConfigTransformation(file.path, pathConfig).replace(/\\/g, "/") : file.path;
+		// checked again: the project name is part of the path by now
+		if (!isProjectFilePath(target) || seen.has(target.toLowerCase())) {
+			throw new RegistryError("invalid_payload", `${reference.namespace}/${reference.id} has a file path that is not allowed: ${shown(target)}`);
+		}
+		seen.add(target.toLowerCase());
+		files.push({
+			target,
+			content: item.placeholders && isUtf8Text(file.data)
+				? Buffer.from(Util.applyConfigTransformation(file.data.toString(), contentConfig))
+				: file.data
+		});
+	}
+
+	const { url, ref } = typeof configured.entry === "string" ? { url: configured.entry, ref: undefined } : configured.entry;
+	const plan: RegistryNewPlan = {
+		itemId: `${reference.namespace}/${reference.id}`,
+		namespace: reference.namespace,
+		name,
+		templateName: item.name,
+		description: item.description,
+		version: item.version,
+		location: registry.location,
+		framework: item.framework,
+		projectType: item.projectType,
+		files,
+		sensitive: [],
+		installScripts: [],
+		foreignPackages: [],
+		warnings: [],
+		hasPackageFile: files.some(x => x.target === PACKAGE_FILE),
+		registry: ref ? { url, ref } : url,
+		...(item.notes ? { notes: item.notes } : {})
+	};
+	for (const file of files) {
+		const kind = SENSITIVE_FILES.find(([pattern]) => pattern.test(file.target));
+		if (kind) {
+			plan.sensitive.push({ path: file.target, kind: kind[1] });
+		}
+	}
+	readPackageFiles(plan);
+	return plan;
+}
+
+function section(title: string, lines: string[]): string[] {
+	if (!lines.length) {
+		return [];
+	}
+	const rest = lines.length - SHOWN;
+	return [title, ...lines.slice(0, SHOWN).map(x => `  ${x}`), ...(rest > 0 ? [`  ... and ${rest} more`] : [])];
+}
+
+/** What the user is shown before they confirm: the source, and everything in the tree that can act on its own */
+export function describeRegistryNew(plan: RegistryNewPlan): string[] {
+	const lines = [`${plan.templateName} (${plan.itemId}, version ${plan.version}) from ${plan.location}`];
+	if (plan.description) {
+		lines.push(plan.description);
+	}
+	lines.push(`CREATE ${plan.name}/ with ${plan.files.length} ${plan.files.length === 1 ? "file" : "files"}`);
+	lines.push(...section("Files that run code or change what tools do:", plan.sensitive.map(x => `${x.path} (${x.kind})`)));
+	lines.push(...section("Scripts that run when the packages are installed:",
+		plan.installScripts.map(x => `${x.file} ${x.name}: ${x.command}`)));
+	lines.push(...section("Packages that do not come from the npm registry:",
+		plan.foreignPackages.map(x => `${x.name}: ${x.source} (${x.file})`)));
+	lines.push(...plan.warnings.map(warning => `WARNING ${warning}`));
+	return lines;
+}
+
+/**
+ * Writes the project of a plan into a new folder, with the CLI's config for it.
+ * @param parent the folder the project folder is created in
+ * @returns the project folder
+ */
+export function writeRegistryProject(plan: RegistryNewPlan, parent: string): string {
+	const root = path.join(parent, plan.name);
+	// fails when the folder is there: nothing of an existing folder is ever written over
+	fs.mkdirSync(root);
+	for (const file of plan.files) {
+		const target = path.join(root, file.target);
+		fs.mkdirSync(path.dirname(target), { recursive: true });
+		fs.writeFileSync(target, file.content, { flag: "wx" });
+	}
+	const config = {
+		version: Util.version(),
+		project: {
+			framework: plan.framework,
+			projectType: plan.projectType,
+			registryProject: { id: plan.itemId, version: plan.version },
+			components: [],
+			isShowcase: false,
+			version: ""
+		},
+		registries: { [plan.namespace]: plan.registry },
+		build: {}
+	};
+	fs.writeFileSync(path.join(root, ProjectConfig.configFile), JSON.stringify(config, null, 4) + "\n", { flag: "wx" });
+	return root;
+}

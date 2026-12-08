@@ -4,6 +4,7 @@ import { PromptSession } from "./../PromptSession";
 import { NewCommandType, PositionalArgs } from "./types";
 import { ArgumentsCamelCase, Choices } from "yargs";
 import { configure, configureSkills } from "./ai-config";
+import { createRegistryProject } from "./new-registry";
 
 // explicit typing because `type: "string"` will be inferred as `type: string` which yargs will not like
 const _framework: {
@@ -78,8 +79,13 @@ const command: NewCommandType = {
 				type: "boolean"
 			})
 			.option("template", {
-				describe: "Project template",
+				describe: "Project template, or one of a template registry as @namespace/template",
 				type: "string"
+			})
+			.option("yes", {
+				alias: "y",
+				describe: "Create a project from a registry, and install its packages, without asking for confirmation",
+				type: "boolean"
 			})
 			.option("agents", {
 				describe: "AI agents/tools to generate configuration files for",
@@ -92,7 +98,8 @@ const command: NewCommandType = {
 				type: "array"
 			})
 			.example("$0 new my-app", "Scaffold a new project interactively")
-			.example("$0 new my-app -f angular -t igx-ts", "Scaffold an Ignite UI for Angular project");
+			.example("$0 new my-app -f angular -t igx-ts", "Scaffold an Ignite UI for Angular project")
+			.example("$0 new my-app --template @acme/starter", "Create a project from a template registry of the global configuration");
 	},
 	async handler(argv: ArgumentsCamelCase<PositionalArgs>) {
 		GoogleAnalytics.post({
@@ -104,6 +111,21 @@ const command: NewCommandType = {
 			return Util.error("There is already an existing project.", "red");
 		}
 		const templateManager = App.container.get<BaseTemplateManager>(TEMPLATE_MANAGER);
+		if (argv.template?.startsWith("@")) {
+			if (!argv.name) {
+				return Util.error("A project name is needed: ig new <name> --template @namespace/template", "red");
+			}
+			await createRegistryProject({
+				template: argv.template,
+				name: argv.name,
+				yes: argv.yes,
+				skipInstall: !!argv.skipInstall,
+				skipGit: !!argv.skipGit,
+				agents: argv.agents as (AIAgentTarget | "none")[],
+				assistants: argv.assistants as (AiCodingAssistant | "none")[]
+			});
+			return;
+		}
 		if (!argv.name) {
 			const prompts = new PromptSession();
 			await prompts.start();

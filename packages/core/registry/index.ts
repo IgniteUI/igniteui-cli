@@ -7,3 +7,4 @@ export * from "./config";
 export * from "./requires";
 export * from "./add";
 export * from "./build";
+export * from "./new";

@@ -182,7 +182,8 @@ export function checkItemType(raw: unknown, expected: "template" | "project", id
 		return;
 	}
 	if (type === PROJECT_TYPE) {
-		throw new RegistryError("unsupported_item", `"${id}" is a project template. It creates a project and cannot be added to one.`);
+		throw new RegistryError("unsupported_item",
+			`"${id}" is a project template. Create a project from it with: ig new <name> --template <namespace>/${id}`);
 	}
 	if (isTemplateType(type)) {
 		throw new RegistryError("unsupported_item", `"${id}" is a view template, not a project template. Add it to a project with ig add.`);

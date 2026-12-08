@@ -404,7 +404,7 @@ describe("Unit - Registry build and validate", () => {
 			serveBuilt(out);
 
 			await addCmd.handler(args({ template: "@acme/vue-starter", name: "app", yes: true }));
-			expect(errors.join("")).toContain(`"vue-starter" is a project template. It creates a project and cannot be added to one.`);
+			expect(errors.join("")).toContain(`"vue-starter" is a project template. Create a project from it with: ig new <name> --template <namespace>/vue-starter`);
 			expect(fs.readdirSync(project).sort()).toEqual(["ignite-ui-cli.json", "package.json"]);
 
 			const registry = resolveRegistry("@acme");

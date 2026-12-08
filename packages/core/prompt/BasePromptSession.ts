@@ -45,14 +45,19 @@ export abstract class BasePromptSession {
 				validate: this.nameIsValid
 			});
 
+			const registryChoice = this.registryProjectsChoice();
 			const frameRes: string = await this.getUserInput({
 				type: "select",
 				name: "framework",
 				message: "Choose framework:",
-				choices: this.getFrameworkNames(),
+				choices: registryChoice ? [...this.getFrameworkNames(), registryChoice] : this.getFrameworkNames(),
 				pageSize: 10,
 				default: "Angular"
 			});
+			if (registryChoice && frameRes === registryChoice) {
+				await this.createProjectFromRegistry(projectName);
+				return;
+			}
 
 			const framework = this.templateManager.getFrameworkByName(frameRes)!;
 			// app name validation???
@@ -129,6 +134,14 @@ export abstract class BasePromptSession {
 			await runner.run();
 		}
 	}
+
+	/** The choice that creates the project from a template registry, when one is configured */
+	protected registryProjectsChoice(): string | undefined {
+		return undefined;
+	}
+
+	/** Creates the project from a project template of a registry the user picks */
+	protected async createProjectFromRegistry(_projectName: string): Promise<void> { }
 
 	/** Install packages */
 	protected abstract complete(): Promise<void>;

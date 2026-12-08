@@ -71,11 +71,11 @@ function registryCredentials(namespace: string, entry: RegistryConfigEntry, glob
  * The registries of the global and the local config. A local entry replaces the global one of the same
  * namespace as a whole, so a `ref` never carries over to another URL.
  */
-export function getConfiguredRegistries(): ConfiguredRegistry[] {
+export function getConfiguredRegistries(only?: "global"): ConfiguredRegistry[] {
 	const result = new Map<string, ConfiguredRegistry>();
 	const scopes: ["global" | "local", { [namespace: string]: RegistryConfigEntry } | undefined][] = [
 		["global", globalRegistries()],
-		["local", ProjectConfig.localConfig().registries]
+		["local", only ? undefined : ProjectConfig.localConfig().registries]
 	];
 	for (const [scope, registries] of scopes) {
 		if (registries && typeof registries === "object") {
@@ -87,11 +87,12 @@ export function getConfiguredRegistries(): ConfiguredRegistry[] {
 	return [...result.values()];
 }
 
-export function resolveRegistry(namespace: string, fetch?: FetchLike): RegistrySource {
+/** @param only read the global configuration alone, as when there is no project yet */
+export function resolveRegistry(namespace: string, fetch?: FetchLike, only?: "global"): RegistrySource {
 	if (!isRegistryNamespace(namespace)) {
 		throw new RegistryError("invalid_id", `"${namespace}" is not a registry namespace. Namespaces look like @acme.`);
 	}
-	const registry = getConfiguredRegistries().find(x => x.namespace === namespace);
+	const registry = getConfiguredRegistries(only).find(x => x.namespace === namespace);
 	if (!registry) {
 		throw new RegistryError("registry_not_configured",
 			`No registry is configured for ${namespace}. Add one with: ig registry add ${namespace} <url>`);

@@ -187,6 +187,17 @@ Placeholders such as `<%=ClassName%>` in a file are replaced as text; template c
 
 A registry can also hold templates for a framework or component library the CLI has no templates for, such as Vue. Such an item sets `"framework": "custom"` and a `projectType` label the registry chooses (`vue-ts`, for example), and is added only to a project whose `ignite-ui-cli.json` has the same `framework` and `projectType`. Its files are written with the placeholders replaced (`__path__`, `__filePrefix__`, `__ClassName__` in paths; `$(name)`, `$(ClassName)`, `$(filePrefix)`, `$(path)`, `$(camelCaseName)` in content) and nothing else in the project is changed: no route is registered. An item can say what is left to do in `"notes"`, a short text `ig add` prints after adding it.
 
+#### Creating a project from a registry
+A registry can hold project templates as well, for Ignite UI projects or for any other framework. Add the registry to the global configuration, since there is no project yet, and name the template:
+```bash
+ig registry add @acme github:acme/ig-templates --global
+ig list --registry @acme
+ig new my-app --template @acme/vue-starter
+```
+`ig new` shows where the template comes from and asks before it creates the folder. A project template is a whole project, so the list also names what can act on its own in it: the scripts that run when packages are installed, `.npmrc`, CI workflows, git hooks, editor tasks, and packages that do not come from the npm registry. Nothing of a template is run by the CLI itself. Installing the packages is asked separately, because that is the step that runs the template's scripts. `--yes` answers both questions and is required where the CLI cannot ask; add `--skip-install` to leave the install out.
+
+The new project's `ignite-ui-cli.json` records the template and the registry's address (never its headers), so `ig add @acme/<template> <name>` works in it for everyone who clones it. With a registry in the global configuration, the `ig new` wizard offers "From a template registry" next to the frameworks.
+
 #### Publishing a registry
 A registry is built from a folder with one folder per template, each with a `template.json` and a `files/` folder. `ig generate template` creates such a folder:
 ```bash
@@ -198,7 +209,7 @@ ig registry validate .
 - **On GitHub:** run `ig registry build --index-only` in the folder and commit the `registry.json` it writes next to the template folders. The repository is the registry: `ig registry add @team github:acme/ig-templates`.
 - **On any HTTPS host:** run `ig registry build --out public/r` and upload the folder to static storage. It holds `registry.json` and one JSON file per template; the registry address is the folder's URL followed by `/{name}.json`.
 
-A registry can also hold project templates. A project template is a folder of the same shape whose `template.json` sets `"type": "project"` and whose `files/` folder is the whole project. It may contain dot files and dot folders, but not `.git`, `node_modules` or an `ignite-ui-cli.json` at its root, and it may be larger than a view template (1000 files, 20 MB). `"placeholders": false` marks a tree that is used as it is. `ig registry build` and `validate` handle project templates, and `ig list --registry` lists them in their own group; `ig add` refuses them. Creating a project from one is not available yet.
+A registry can also hold project templates. A project template is a folder of the same shape whose `template.json` sets `"type": "project"` and whose `files/` folder is the whole project. It may contain dot files and dot folders, but not `.git`, `node_modules` or an `ignite-ui-cli.json` at its root, and it may be larger than a view template (1000 files, 20 MB). `"placeholders": false` marks a tree that is used as it is. `ig registry build` and `validate` handle project templates, and `ig list --registry` lists them in their own group; `ig add` refuses them. In a tree with placeholders, `$(name)`, `$(dash-name)` and `$(ClassName)` in text files, and `__name__` and `__dash-name__` in paths, are replaced with the project name.
 
 `build` writes nothing when a template has a problem. Text files are published as text and have their placeholders replaced. `.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp` and `.ico` files, and any file that is not UTF-8 text (a font, for example), are copied as they are. A template's `id` is lowercase letters, numbers and dashes, and it needs a `version`.
 
