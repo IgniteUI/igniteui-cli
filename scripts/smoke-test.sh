@@ -280,7 +280,7 @@ add_registry_template() {
 	rc=$?
 	after="$(count_src_files "$OUT/$dir")"
 
-	if [ $rc -ne 0 ] || log_has_error "$log" || [ "$after" -le "$before" ]; then
+	if [ $rc -ne 0 ] || log_has_error "$log" || [ "$after" -le "$before" ] || [ ! -f "$OUT/$dir/.env.example" ]; then
 		record "$fw" "registry" "$id" "FAIL" "$((SECONDS - start))"
 		echo "  ✗ add $id  (see $log)"
 		return 1

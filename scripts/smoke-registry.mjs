@@ -14,6 +14,8 @@ if (!certificatePath || !keyPath || !portFile) {
 }
 
 const lines = (...text) => text.join("\n") + "\n";
+// one of the dot files an item can add; the smoke test checks that it is written
+const dotFile = { path: ".env.example", content: lines("SMOKE_API_URL=") };
 
 const items = [
 	{
@@ -44,7 +46,8 @@ const items = [
 			{
 				path: "src/app/__path__/__filePrefix__.html",
 				content: lines("<p><%=name%></p>", "<igx-divider></igx-divider>")
-			}
+			},
+			dotFile
 		]
 	},
 	{
@@ -65,7 +68,8 @@ const items = [
 					"}"
 				)
 			},
-			{ path: "src/app/__path__/style.module.css", content: lines(".text {", "  margin: 16px;", "}") }
+			{ path: "src/app/__path__/style.module.css", content: lines(".text {", "  margin: 16px;", "}") },
+			dotFile
 		]
 	},
 	{
@@ -89,7 +93,8 @@ const items = [
 					"  }",
 					"}"
 				)
-			}
+			},
+			dotFile
 		]
 	}
 ];
