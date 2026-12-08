@@ -57,12 +57,17 @@ export function isSafeRelativePath(filePath: unknown): filePath is string {
 	return isContainedPath(filePath) && !isHiddenPath(filePath);
 }
 
+/** Control characters, and the ones that reorder or hide text in a terminal */
+export const UNPRINTABLE = /[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+
 function isContainedPath(filePath: unknown): filePath is string {
-	if (typeof filePath !== "string" || !filePath || filePath.length > 260 || /[\x00-\x1f\x7f\\:*?"<>|]/.test(filePath)) {
+	if (typeof filePath !== "string" || !filePath || filePath.length > 260
+		|| /[\\:*?"<>|]/.test(filePath) || filePath.replace(UNPRINTABLE, "") !== filePath) {
 		return false;
 	}
+	// `~1`: a short name of Windows, which opens another folder (GIT~1 is .git)
 	return filePath.split("/").every(segment =>
-		segment !== "" && segment !== "." && segment !== ".." && !/[ .]$/.test(segment)
+		segment !== "" && segment !== "." && segment !== ".." && !/[ .]$/.test(segment) && !/~\d/.test(segment)
 		&& segment.toLowerCase() !== "node_modules" && !WINDOWS_RESERVED.test(segment));
 }
 
@@ -110,6 +115,8 @@ export function isProjectFilePath(filePath: unknown): filePath is string {
 		&& filePath.toLowerCase() !== "ignite-ui-cli.json";
 }
 
+export const REGISTRY_PROJECT_FRAMEWORKS: readonly string[] = ["angular", "react", "webcomponents", "custom"];
+
 export const REGISTRY_FILE_PATH_HINT = "Dot files and folders are refused, except " +
 	`${REGISTRY_DOT_FILES.join(", ")} and the issue and pull request templates of .github.`;
 
@@ -138,7 +145,7 @@ function text(value: unknown, field: string, required = false): string {
 	if (typeof value !== "string") {
 		invalid(`"${field}" must be a string.`);
 	}
-	return value.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim().slice(0, REGISTRY_LIMITS.text);
+	return value.replace(UNPRINTABLE, " ").trim().slice(0, REGISTRY_LIMITS.text);
 }
 
 function token(value: unknown, field: string): string {
@@ -396,6 +403,10 @@ export function validateProject(raw: unknown, files: RegistryItemFile[], expecte
 		invalid(`"placeholders" must be true or false.`);
 	}
 	checkFiles(files, REGISTRY_LIMITS.project, isProjectFilePath, PROJECT_FILE_PATH_HINT);
+	// not jquery: `ig start` loads a file of such a project into the CLI
+	if (!REGISTRY_PROJECT_FRAMEWORKS.includes(meta.framework as string)) {
+		invalid(`A project template is for one of ${REGISTRY_PROJECT_FRAMEWORKS.join(", ")}.`);
+	}
 
 	const item: RegistryProjectItem = {
 		type: PROJECT_TYPE,

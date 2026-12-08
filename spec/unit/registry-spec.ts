@@ -58,7 +58,7 @@ describe("Unit - Template registries", () => {
 
 		it("refuses paths that leave the folder or reach protected places", () => {
 			const hostile = [
-				"../outside.ts", "src/../../outside.ts", "/etc/passwd", "C:/Windows/x", "src\\app\\x.ts", "src//x.ts", "./x.ts",
+				"../outside.ts", "GIT~1/hooks/pre-commit", "GITHUB~1/workflows/x.yml", "src/../../outside.ts", "/etc/passwd", "C:/Windows/x", "src\\app\\x.ts", "src//x.ts", "./x.ts",
 				".npmrc", ".github/workflows/ci.yml", "src/.env", "node_modules/pkg/index.js", "src/Node_Modules/x.js",
 				"src/x.ts ", "src/x.", "src/nul", "src/con.txt", "src/a\u0000b.ts", "src/a\nb.ts", "", "a".repeat(261)
 			];

@@ -190,6 +190,18 @@ export function describeRegistryAdd(plan: RegistryAddPlan, skipRoute = false): s
  * @param root the project folder
  */
 export function writeRegistryFiles(plan: RegistryAddPlan, root: string): void {
+	const base = fs.realpathSync(root);
+	for (const file of plan.files) {
+		// a link in the project must not take a file out of it
+		let folder = path.dirname(path.join(root, file.target));
+		while (!fs.existsSync(folder)) {
+			folder = path.dirname(folder);
+		}
+		const real = fs.realpathSync(folder);
+		if (real !== base && !real.startsWith(base + path.sep)) {
+			throw new RegistryError("invalid_payload", `${file.target} would be written outside the project, through a link. Nothing was written.`);
+		}
+	}
 	for (const file of plan.files) {
 		const target = path.join(root, file.target);
 		fs.mkdirSync(path.dirname(target), { recursive: true });

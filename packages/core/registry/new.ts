@@ -5,25 +5,32 @@ import { ProjectConfig } from "../util/ProjectConfig";
 import { getConfiguredRegistries, resolveRegistry } from "./config";
 import { RegistryConfigEntry } from "./sources";
 import { FetchLike, RegistryError, RegistryProjectItem } from "./types";
-import { isProjectFilePath, isUtf8Text, parseRegistryId } from "./validate";
+import { isProjectFilePath, isUtf8Text, parseRegistryId, UNPRINTABLE } from "./validate";
 
 const PACKAGE_FILE = "package.json";
 /** Scripts npm runs on its own when the packages of a project are installed */
-const INSTALL_SCRIPTS = ["preinstall", "install", "postinstall", "prepare"];
+const INSTALL_SCRIPTS = ["preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare"];
+const LOCK_FILE = "package-lock.json";
+const NPM_REGISTRY = "https://registry.npmjs.org/";
 const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
-const SHOWN = 20;
 
 /** Files that run code or change what tools do without being asked, by where they are in a project */
+// without regard to case: on Windows and macOS `.NPMRC` is `.npmrc`
 const SENSITIVE_FILES: [RegExp, string][] = [
-	[/(^|\/)\.npmrc$/, "npm configuration"],
-	[/(^|\/)\.yarnrc(\.yml)?$/, "yarn configuration"],
-	[/(^|\/)\.pnpmfile\.c?js$/, "pnpm hooks"],
-	[/^\.github\/workflows\//, "CI workflow"],
-	[/^\.gitlab-ci\.yml$/, "CI pipeline"],
-	[/(^|\/)\.husky\//, "git hook"],
-	[/(^|\/)\.githooks\//, "git hook"],
-	[/^\.vscode\/tasks\.json$/, "editor tasks"],
-	[/^\.devcontainer\//, "dev container"]
+	[/(^|\/)\.npmrc$/i, "npm configuration"],
+	[/(^|\/)\.yarnrc(\.yml)?$/i, "yarn configuration"],
+	[/(^|\/)\.yarn\/(releases|plugins)\//i, "yarn code"],
+	[/(^|\/)(\.pnpmfile\.c?js|pnpm-workspace\.yaml)$/i, "pnpm configuration"],
+	[/(^|\/)bunfig\.toml$/i, "bun configuration"],
+	[/(^|\/)binding\.gyp$/i, "native build, runs when the packages are installed"],
+	[/^\.github\/workflows\//i, "CI workflow"],
+	[/^(\.gitlab-ci\.yml|azure-pipelines\.yml|Jenkinsfile|\.circleci\/.*)$/i, "CI pipeline"],
+	[/(^|\/)(\.husky|\.githooks)\//i, "git hook"],
+	[/(^|\/)(\.pre-commit-config\.yaml|lefthook\.ya?ml)$/i, "git hook"],
+	[/(^|\/)\.vscode\/(tasks|settings|launch)\.json$/i, "editor configuration"],
+	[/(^|\/)(\.devcontainer\/.*|\.devcontainer\.json)$/i, "dev container"],
+	[/(^|\/)\.envrc$/i, "shell environment"],
+	[/(^|\/)(\.claude\/.*|\.cursor\/.*|\.mcp\.json|\.vscode\/mcp\.json)$/i, "AI agent configuration"]
 ];
 
 export interface RegistryNewRequest {
@@ -69,11 +76,44 @@ export interface RegistryNewPlan {
 
 /** For the terminal: one line without control characters */
 function shown(value: unknown, length = 200): string {
-	return String(value).replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").trim().slice(0, length);
+	const line = String(value).replace(UNPRINTABLE, " ").replace(/\s+/g, " ").trim();
+	return line.length > length ? `${line.slice(0, length)} ... (${line.length - length} more characters)` : line;
+}
+
+const isForeign = (source: unknown) => typeof source !== "string" || /[:\/]/.test(source);
+
+/** The versions of an `overrides` tree that are not a version of the npm registry */
+function foreignOverrides(overrides: unknown, name = "overrides"): { name: string, source: string }[] {
+	if (overrides === undefined || overrides === null) {
+		return [];
+	}
+	if (typeof overrides !== "object") {
+		return isForeign(overrides) ? [{ name: shown(name, 100), source: shown(overrides) }] : [];
+	}
+	return Object.entries(overrides).flatMap(([key, value]) => foreignOverrides(value, key === "." ? name : key));
+}
+
+/** A lock file decides where each package is downloaded from, whatever the range in package.json says */
+function readLockFile(plan: RegistryNewPlan, file: RegistryNewFile): void {
+	let packages: unknown;
+	try {
+		packages = JSON.parse(file.content.toString("utf8")).packages;
+	} catch {
+		plan.warnings.push(`${file.target} is not JSON, so where its packages come from could not be read.`);
+		return;
+	}
+	for (const [name, entry] of Object.entries(packages && typeof packages === "object" ? packages : {})) {
+		const resolved = (entry as { resolved?: unknown } | null)?.resolved;
+		if (resolved !== undefined && !(typeof resolved === "string" && resolved.startsWith(NPM_REGISTRY))) {
+			plan.foreignPackages.push({ file: file.target, name: shown(name.replace(/^.*node_modules\//, ""), 100), source: shown(resolved) });
+		}
+	}
 }
 
 function readPackageFiles(plan: RegistryNewPlan): void {
-	for (const file of plan.files.filter(x => x.target === PACKAGE_FILE || x.target.endsWith("/" + PACKAGE_FILE))) {
+	const named = (name: string) => plan.files.filter(x => ("/" + x.target.toLowerCase()).endsWith("/" + name));
+	named(LOCK_FILE).forEach(file => readLockFile(plan, file));
+	for (const file of named(PACKAGE_FILE)) {
 		let manifest: { [key: string]: unknown };
 		try {
 			manifest = JSON.parse(file.content.toString("utf8"));
@@ -88,18 +128,19 @@ function readPackageFiles(plan: RegistryNewPlan): void {
 		for (const name of INSTALL_SCRIPTS.filter(x => scripts[x] !== undefined)) {
 			plan.installScripts.push({ file: file.target, name, command: shown(scripts[name]) });
 		}
-		if (file.target === PACKAGE_FILE) {
+		if (file.target.toLowerCase() === PACKAGE_FILE) {
 			plan.startScript = ["dev", "start"].find(x => typeof scripts[x] === "string");
 		}
 		for (const field of DEPENDENCY_FIELDS) {
 			const packages = manifest[field] && typeof manifest[field] === "object" ? manifest[field] as { [name: string]: unknown } : {};
 			for (const [name, source] of Object.entries(packages)) {
 				// a version or range has none of these; a URL, a git repository, a file or an alias does
-				if (typeof source !== "string" || /[:\/]/.test(source)) {
+				if (isForeign(source)) {
 					plan.foreignPackages.push({ file: file.target, name: shown(name, 100), source: shown(source) });
 				}
 			}
 		}
+		plan.foreignPackages.push(...foreignOverrides(manifest.overrides).map(x => ({ file: file.target, ...x })));
 	}
 }
 
@@ -163,7 +204,7 @@ export async function planRegistryNew(request: RegistryNewRequest): Promise<Regi
 		installScripts: [],
 		foreignPackages: [],
 		warnings: [],
-		hasPackageFile: files.some(x => x.target === PACKAGE_FILE),
+		hasPackageFile: files.some(x => x.target.toLowerCase() === PACKAGE_FILE),
 		registry: ref ? { url, ref } : url,
 		...(item.notes ? { notes: item.notes } : {})
 	};
@@ -178,11 +219,8 @@ export async function planRegistryNew(request: RegistryNewRequest): Promise<Regi
 }
 
 function section(title: string, lines: string[]): string[] {
-	if (!lines.length) {
-		return [];
-	}
-	const rest = lines.length - SHOWN;
-	return [title, ...lines.slice(0, SHOWN).map(x => `  ${x}`), ...(rest > 0 ? [`  ... and ${rest} more`] : [])];
+	// all of them: a list cut short is a place to hide an entry
+	return lines.length ? [title, ...lines.map(x => `  ${x}`)] : [];
 }
 
 /** What the user is shown before they confirm: the source, and everything in the tree that can act on its own */

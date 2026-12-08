@@ -5,7 +5,7 @@ import {
 } from "./types";
 import {
 	checkItemType, decodeItemFiles, isProjectFilePath, isRegistryFilePath, REGISTRY_LIMITS, RegistryFileLimits, validateIndex,
-	validateItem, validateProject
+	validateItem, validateProject, UNPRINTABLE
 } from "./validate";
 
 const NAME_PLACEHOLDER = "{name}";
@@ -31,7 +31,7 @@ export class HttpRegistrySource implements RegistrySource {
 	}
 
 	public get location(): string {
-		return this.urlTemplate;
+		return this.urlTemplate.replace(UNPRINTABLE, " ");
 	}
 
 	public async getIndex(): Promise<RegistryIndex> {
@@ -179,7 +179,7 @@ export class GitHubRegistrySource implements RegistrySource {
 			const relative = blob.path.slice(prefix.length);
 			// checked before the request: the path becomes part of the URL
 			if (!isAllowed(relative)) {
-				throw new RegistryError("invalid_payload", `The item has a file path that is not allowed: ${relative}`);
+				throw new RegistryError("invalid_payload", `The item has a file path that is not allowed: ${relative.replace(UNPRINTABLE, " ")}`);
 			}
 			files.push({ path: relative, data: await this.blob(blob, commit, limits.fileBytes) });
 		}
@@ -226,7 +226,7 @@ export class GitHubRegistrySource implements RegistrySource {
 			return this.file(entry.path, commit, maxBytes);
 		}
 		if (typeof entry.sha !== "string" || !GIT_SHA_PATTERN.test(entry.sha)) {
-			throw new RegistryError("invalid_payload", `GitHub did not name the content of ${entry.path}.`);
+			throw new RegistryError("invalid_payload", `GitHub did not name the content of ${String(entry.path).replace(UNPRINTABLE, " ")}.`);
 		}
 		return registryGet(`${GITHUB_API}/repos/${this.repo}/git/blobs/${entry.sha}`,
 			{ fetch: this.fetch, maxBytes, accept: GITHUB_RAW_MEDIA, credentials: this.credentials });
