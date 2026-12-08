@@ -828,6 +828,16 @@ describe("Unit - agent skills folders", () => {
 			expect(copyAISkillsToProject(["generic"], "angular").notes).toEqual([NOTE]);
 		});
 
+		it("should not note them when an outdated skill in .agents/skills could not be updated", () => {
+			const destFs = project([".cursor/skills/grids/SKILL.md", ".agents/skills/grids/SKILL.md"], true);
+			(destFs.readFile as jasmine.Spy).and.callFake((p: string) => p.startsWith(".agents/") ? "# Old grids" : "# Grids");
+
+			const result = copyAISkillsToProject(["generic"], "angular");
+
+			expect(result.failed).toBe(1);
+			expect(result.notes).toEqual([]);
+		});
+
 		it("should not note them when .agents/skills could not be written", () => {
 			project([".cursor/skills/grids/SKILL.md"], true);
 
