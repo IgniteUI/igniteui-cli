@@ -828,6 +828,31 @@ describe("Unit - agent skills folders", () => {
 			expect(copyAISkillsToProject(["generic"], "angular").notes).toEqual([NOTE]);
 		});
 
+		it("should not note them when a file of the skill could not be written to .agents/skills", () => {
+			const files = new Set([".cursor/skills/grids/SKILL.md"]);
+			const destFs = makeDestFs({
+				directoryExists: jasmine.createSpy("destFs.directoryExists").and.callFake((p: string) => p === angularSkillsDir),
+				glob: jasmine.createSpy("destFs.glob").and.callFake((dir: string) => dir === angularSkillsDir
+					? [`${angularSkillsDir}/grids/SKILL.md`, `${angularSkillsDir}/grids/references/paging.md`]
+					: []),
+				fileExists: jasmine.createSpy("destFs.fileExists").and.callFake((p: string) => files.has(p)),
+				readFile: jasmine.createSpy("destFs.readFile").and.returnValue("# Grids"),
+				writeFile: jasmine.createSpy("destFs.writeFile").and.callFake((p: string) => {
+					if (p.endsWith("paging.md")) {
+						throw new Error("EACCES");
+					}
+					files.add(p);
+				})
+			});
+			App.container.set(FS_TOKEN, destFs);
+
+			const result = copyAISkillsToProject(["generic"], "angular");
+
+			expect(destFs.writeFile).toHaveBeenCalledWith(".agents/skills/grids/SKILL.md", "# Grids");
+			expect(result.failed).toBe(1);
+			expect(result.notes).toEqual([]);
+		});
+
 		it("should not note them when an outdated skill in .agents/skills could not be updated", () => {
 			const destFs = project([".cursor/skills/grids/SKILL.md", ".agents/skills/grids/SKILL.md"], true);
 			(destFs.readFile as jasmine.Spy).and.callFake((p: string) => p.startsWith(".agents/") ? "# Old grids" : "# Grids");
