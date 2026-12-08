@@ -307,6 +307,27 @@ describe("component from a registry", () => {
 		expect(tree.readText("src/app/app.routes.ts")).not.toContain("open-orders");
 	});
 
+	it("creates the allowed dot files and keeps the ones the project has", async () => {
+		served["https://templates.example/r/orders-grid.json"] = item({
+			files: [
+				...item().files,
+				{ path: ".env.example", content: "theirs" },
+				{ path: ".github/ISSUE_TEMPLATE/bug.md", content: "Bug in <%=ClassName%>" }
+			]
+		});
+		const tree = createTree();
+		tree.create(".env.example", "mine");
+		const state = await run(tree);
+
+		expect(state.readContent("/.env.example")).toBe("mine");
+		expect(state.readContent("/.github/ISSUE_TEMPLATE/bug.md")).toBe("Bug in OpenOrders");
+		expect(state.exists("/src/app/open-orders/open-orders.ts")).toBeTrue();
+
+		served["https://templates.example/r/orders-grid.json"] =
+			item({ files: [...item().files, { path: ".github/workflows/ci.yml", content: "on: push" }] });
+		await expectAsync(run(createTree())).toBeRejectedWithError(/file path that is not allowed/);
+	});
+
 	it("adds the files to a project without ignite-ui-cli.json and skips the record", async () => {
 		fs.writeFileSync(path.join(home, "ignite-ui-cli.json"), JSON.stringify({ registries: { "@acme": REGISTRY_URL } }));
 		const state = await run(createTree(null));

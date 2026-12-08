@@ -123,7 +123,7 @@ Then list its templates and add one by `@namespace/template`:
 ig list --registry @acme
 ig add @acme/orders-grid orders
 ```
-`ig add` shows where the template comes from, the files it creates and the packages it installs, and asks before writing anything. Pass `--yes` to skip the question, which is required where the CLI cannot ask (CI, scripts, AI agents). A template can only create new files inside the project; dot files and folders and `node_modules` are refused.
+`ig add` shows where the template comes from, the files it creates and the packages it installs, and asks before writing anything. Pass `--yes` to skip the question, which is required where the CLI cannot ask (CI, scripts, AI agents). A template can only create new files inside the project; `node_modules` and dot files and folders are refused. The exceptions are `.env.example`, `.env.sample`, `.env.template` and `.gitkeep` in any folder, and the issue and pull request templates of GitHub (`.github/ISSUE_TEMPLATE/*.md` and `*.yml`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/PULL_REQUEST_TEMPLATE/*.md`). They are marked `(hidden)` in the list, and one the project already has is kept and listed as `SKIP`. Workflows and every other file of `.github` are refused.
 
 Registries are stored under `registries` in `ignite-ui-cli.json`; `ig registry add --global` keeps them for every project, and `ig registry list` and `ig registry remove <namespace>` manage them. Templates from a registry are supported in Angular, React and Web Components projects. In an Angular project the schematic takes them too: `ng g @igniteui/angular-schematics:component @acme/orders-grid orders`.
 

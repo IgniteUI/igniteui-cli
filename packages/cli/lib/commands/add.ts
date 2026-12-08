@@ -1,7 +1,7 @@
 import {
 	AddTemplateArgs, App, BaseTemplateManager, Config, describeRegistryAdd, GoogleAnalytics, InquirerWrapper, PackageManager,
 	planRegistryAdd, ProjectConfig, ProjectLibrary, recordRegistryItem, RegistryAddPlan, RegistryError, TEMPLATE_MANAGER, Template,
-	Util
+	Util, writeRegistryHiddenFiles
 } from "@igniteui/cli-core";
 import { PromptSession } from "./../PromptSession";
 import { AddCommandType, PositionalArgs } from "./types";
@@ -65,6 +65,7 @@ async function addFromRegistry(
 		process.exitCode = 1;
 		return;
 	}
+	writeRegistryHiddenFiles(plan, process.cwd());
 	const localConfig = ProjectConfig.localConfig();
 	recordRegistryItem(localConfig, plan);
 	ProjectConfig.setConfig(localConfig);

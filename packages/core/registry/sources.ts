@@ -3,7 +3,7 @@ import { registryGet, registryGetJson as getJson } from "./http";
 import {
 	FetchLike, RegistryCredentials, RegistryError, RegistryIndex, RegistryItem, RegistryItemFile, RegistrySource
 } from "./types";
-import { decodeItemFiles, isSafeRelativePath, REGISTRY_LIMITS, validateIndex, validateItem } from "./validate";
+import { decodeItemFiles, isRegistryFilePath, REGISTRY_LIMITS, validateIndex, validateItem } from "./validate";
 
 const NAME_PLACEHOLDER = "{name}";
 const INDEX_NAME = "registry";
@@ -145,7 +145,7 @@ export class GitHubRegistrySource implements RegistrySource {
 		for (const blob of listed) {
 			const relative = blob.path.slice(prefix.length);
 			// checked before the request: the path becomes part of the URL
-			if (!isSafeRelativePath(relative)) {
+			if (!isRegistryFilePath(relative)) {
 				throw new RegistryError("invalid_payload", `The item has a file path that is not allowed: ${relative}`);
 			}
 			files.push({ path: relative, data: await this.blob(blob, commit) });

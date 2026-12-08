@@ -10,7 +10,7 @@ import { REGISTRY_TEMPLATE_FIELDS, REGISTRY_TEMPLATE_FILE, writeRegistryItemToCa
 import { resolveRegistry } from "./config";
 import { checkRegistryRequires } from "./requires";
 import { FetchLike, RegistryError } from "./types";
-import { isSafeRelativePath, parseRegistryId } from "./validate";
+import { isHiddenPath, isRegistryFilePath, isSafeRelativePath, parseRegistryId } from "./validate";
 
 /** Frameworks a template from a registry can be added to */
 export const REGISTRY_ADD_FRAMEWORKS = ["angular", "react", "webcomponents"];
@@ -31,6 +31,8 @@ export interface RegistryAddFile {
 	/** `/`-separated path in the project */
 	target: string;
 	content: Buffer;
+	/** A dot file or a file of a dot folder */
+	hidden?: boolean;
 }
 
 /** Everything adding a registry template will do, worked out before anything is written to the project */
@@ -42,6 +44,8 @@ export interface RegistryAddPlan {
 	location: string;
 	template: Template;
 	files: RegistryAddFile[];
+	/** Dot files of the item the project already has; they are left as they are */
+	skipped: string[];
 	warnings: string[];
 }
 
@@ -119,37 +123,41 @@ export async function planRegistryAdd(request: RegistryAddRequest): Promise<Regi
 	const pathConfig = Util.applyDelimiters(config, template.delimiters.path!);
 	const contentConfig = Util.applyDelimiters(config, template.delimiters.content!);
 	const files: RegistryAddFile[] = [];
+	const skipped: string[] = [];
 	const seen = new Set<string>();
 	for (const file of item.files) {
 		// checked again here: the name given on the command line is part of the path by now
 		const target = Util.applyConfigTransformation(file.path, pathConfig).replace(/\\/g, "/");
-		if (!isSafeRelativePath(target)) {
+		if (!isRegistryFilePath(target)) {
 			throw new RegistryError("invalid_payload", `${itemId} would write outside the project or to a protected path: ${target}`);
 		}
 		if (seen.has(target.toLowerCase())) {
 			throw new RegistryError("invalid_payload", `${itemId} would write ${target} more than once.`);
 		}
 		seen.add(target.toLowerCase());
+		const hidden = isHiddenPath(target);
+		// these belong to the project, not the view: a second template with the same one must still be addable
+		if (hidden && project.fileExists(target)) {
+			skipped.push(target);
+			continue;
+		}
 		if (project.fileExists(target) || project.directoryExists(target)) {
 			throw new RegistryError("invalid_payload", `${target} already exists!`);
 		}
 		files.push({
 			target,
+			...(hidden ? { hidden } : {}),
 			content: Util.isImageFile(target)
 				? file.data
 				: Buffer.from(Util.applyConfigTransformation(file.data.toString(), contentConfig))
 		});
 	}
 
-	return {
-		itemId,
-		name,
-		version: item.version,
-		location: registry.location,
-		template,
-		files,
-		warnings: checkRegistryRequires(item.requires, item.packages.map(x => x.split(/@(?=[^\/]+$)/)[0]))
-	};
+	const warnings = checkRegistryRequires(item.requires, item.packages.map(x => x.split(/@(?=[^\/]+$)/)[0]));
+	if (files.some(file => file.target.startsWith(".github/")) && !project.fileExists(".git/HEAD") && !project.fileExists(".git")) {
+		warnings.push("GitHub reads .github at the root of a repository only, and this folder is not one. Move the folder there.");
+	}
+	return { itemId, name, version: item.version, location: registry.location, template, files, skipped, warnings };
 }
 
 /** What the user is shown before they confirm */
@@ -158,13 +166,27 @@ export function describeRegistryAdd(plan: RegistryAddPlan, skipRoute = false): s
 	if (plan.template.description) {
 		lines.push(plan.template.description);
 	}
-	lines.push(...plan.files.map(file => `CREATE ${file.target}`));
+	lines.push(...plan.files.map(file => `CREATE ${file.target}${file.hidden ? " (hidden)" : ""}`));
+	lines.push(...plan.skipped.map(target => `SKIP ${target} (already exists)`));
 	lines.push(...plan.template.packages.map(packageName => `INSTALL ${packageName}`));
 	if (!skipRoute) {
 		lines.push("A route to the new view is added to the app.");
 	}
 	lines.push(...plan.warnings.map(warning => `WARNING ${warning}`));
 	return lines;
+}
+
+/**
+ * Writes the dot files of a plan. `Util.processTemplates`, which writes the other files in the CLI, leaves them out.
+ * @param root the project folder
+ */
+export function writeRegistryHiddenFiles(plan: RegistryAddPlan, root: string): void {
+	for (const file of plan.files.filter(x => x.hidden)) {
+		const target = path.join(root, file.target);
+		fs.mkdirSync(path.dirname(target), { recursive: true });
+		// never over a file that appeared since the plan was made
+		fs.writeFileSync(target, file.content, { flag: "wx" });
+	}
 }
 
 /** Notes the added item in a local config, replacing an earlier record of the same view */

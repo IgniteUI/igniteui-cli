@@ -40,17 +40,57 @@ export function parseRegistryId(value: string): { namespace: string, id: string 
 
 /**
  * Whether a `/`-separated path stays where it is put: relative, without `.` or `..` segments.
- * Dot folders and files, `node_modules` and names Windows reserves are refused as well, so an item
- * cannot add e.g. `.npmrc` or a CI workflow.
+ * Dot folders and files, `node_modules` and names Windows reserves are refused as well.
  */
 export function isSafeRelativePath(filePath: unknown): filePath is string {
+	return isContainedPath(filePath) && !isHiddenPath(filePath);
+}
+
+function isContainedPath(filePath: unknown): filePath is string {
 	if (typeof filePath !== "string" || !filePath || filePath.length > 260 || /[\x00-\x1f\x7f\\:*?"<>|]/.test(filePath)) {
 		return false;
 	}
 	return filePath.split("/").every(segment =>
-		segment !== "" && !segment.startsWith(".") && !/[ .]$/.test(segment)
+		segment !== "" && segment !== "." && segment !== ".." && !/[ .]$/.test(segment)
 		&& segment.toLowerCase() !== "node_modules" && !WINDOWS_RESERVED.test(segment));
 }
+
+/** Whether a path has a dot file or a dot folder in it */
+export function isHiddenPath(filePath: string): boolean {
+	return filePath.split("/").some(segment => segment.startsWith("."));
+}
+
+/**
+ * The only dot files an item can add, in any folder. No tool reads them on its own.
+ * The list is fixed here: a registry, an item or a configuration file cannot add to it.
+ */
+export const REGISTRY_DOT_FILES: readonly string[] = [".env.example", ".env.sample", ".env.template", ".gitkeep"];
+
+// issue and pull request templates, which GitHub only shows to a person; never workflows or other files of .github
+const GITHUB_TEMPLATE_PATTERNS = [
+	/^\.github\/(PULL_REQUEST_TEMPLATE|pull_request_template)\.md$/,
+	/^\.github\/PULL_REQUEST_TEMPLATE\/[A-Za-z0-9][\w-]*\.md$/,
+	/^\.github\/ISSUE_TEMPLATE\/[A-Za-z0-9][\w-]*\.(md|yml|yaml)$/
+];
+// links to other sites in the issue chooser
+const GITHUB_CHOOSER_CONFIG = /\/config\.[^/]+$/i;
+
+/** Whether an item can add a file at this path: a safe path, one of the allowed dot files or a GitHub template */
+export function isRegistryFilePath(filePath: unknown): filePath is string {
+	if (!isContainedPath(filePath)) {
+		return false;
+	}
+	if (!isHiddenPath(filePath)) {
+		return true;
+	}
+	const segments = filePath.split("/");
+	const name = segments.pop() as string;
+	return (GITHUB_TEMPLATE_PATTERNS.some(pattern => pattern.test(filePath)) && !GITHUB_CHOOSER_CONFIG.test(filePath))
+		|| (REGISTRY_DOT_FILES.includes(name) && !isHiddenPath(segments.join("/")));
+}
+
+export const REGISTRY_FILE_PATH_HINT = "Dot files and folders are refused, except " +
+	`${REGISTRY_DOT_FILES.join(", ")} and the issue and pull request templates of .github.`;
 
 function invalid(message: string): never {
 	throw new RegistryError("invalid_payload", message);
@@ -225,8 +265,8 @@ export function validateItem(raw: unknown, files: RegistryItemFile[], expectedId
 	let total = 0;
 	const seen = new Set<string>();
 	for (const file of files) {
-		if (!isSafeRelativePath(file.path)) {
-			invalid(`The item has a file path that is not allowed: ${text(String(file.path), "path")}`);
+		if (!isRegistryFilePath(file.path)) {
+			invalid(`The item has a file path that is not allowed: ${text(String(file.path), "path")}. ${REGISTRY_FILE_PATH_HINT}`);
 		}
 		// file systems that ignore case would write both to one file
 		const key = file.path.toLowerCase();
@@ -238,6 +278,9 @@ export function validateItem(raw: unknown, files: RegistryItemFile[], expectedId
 			throw new RegistryError("too_large", `${file.path} is larger than ${REGISTRY_LIMITS.fileBytes} bytes.`);
 		}
 		total += file.data.length;
+	}
+	if (files.every(file => isHiddenPath(file.path))) {
+		invalid("The item has no files other than dot files.");
 	}
 	if (total > REGISTRY_LIMITS.itemBytes) {
 		throw new RegistryError("too_large", `The item's files are larger than ${REGISTRY_LIMITS.itemBytes} bytes in total.`);

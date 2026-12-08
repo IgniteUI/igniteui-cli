@@ -1,5 +1,5 @@
 import {
-	App, checkRegistryRequires, createRegistrySource, decodeItemFiles, loadRegistryTemplateFolder, FetchLike, GitHubRegistrySource, HttpRegistrySource, isSafeRelativePath, parseRegistryId,
+	App, checkRegistryRequires, createRegistrySource, decodeItemFiles, loadRegistryTemplateFolder, FetchLike, GitHubRegistrySource, HttpRegistrySource, isRegistryFilePath, isSafeRelativePath, parseRegistryId, REGISTRY_DOT_FILES,
 	REGISTRY_LIMITS, RegistryError, registryGet, registryGetJson, RegistryItemFile, Util, validateIndex, validateItem, writeRegistryItemToCache
 } from "@igniteui/cli-core";
 import * as fs from "fs";
@@ -67,6 +67,37 @@ describe("Unit - Template registries", () => {
 			}
 			expect(isSafeRelativePath(undefined)).toBeFalse();
 			expect(isSafeRelativePath(["src/x.ts"])).toBeFalse();
+		});
+
+		it("lets an item add a fixed set of dot files and GitHub templates only", () => {
+			// a change of this list is a security decision
+			expect(REGISTRY_DOT_FILES).toEqual([".env.example", ".env.sample", ".env.template", ".gitkeep"]);
+			const allowed = [
+				"src/app/x.ts", ".env.example", "src/app/__path__/.gitkeep", ".env.sample", ".env.template",
+				".github/PULL_REQUEST_TEMPLATE.md", ".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE/feature.md",
+				".github/ISSUE_TEMPLATE/bug_report.md", ".github/ISSUE_TEMPLATE/bug-report.yml", ".github/ISSUE_TEMPLATE/idea.yaml"
+			];
+			for (const value of allowed) {
+				expect(isRegistryFilePath(value)).withContext(value).toBeTrue();
+			}
+			const refused = [
+				".env", ".env.local", ".env.example.local", ".ENV.EXAMPLE", ".env.example/x.ts", ".env.example ", ".env.example.",
+				".env.example:stream", "src/.env", ".npmrc", ".gitignore", ".editorconfig", ".vscode/tasks.json", ".husky/pre-commit",
+				".hidden/.gitkeep", "../.env.example", "node_modules/.gitkeep",
+				".github/workflows/ci.yml", ".github/workflows/.gitkeep", ".github/.env.example", ".github/CODEOWNERS",
+				".github/dependabot.yml", ".github/copilot-instructions.md", ".github/actions/x/action.yml", ".github/FUNDING.yml",
+				".github/ISSUE_TEMPLATE/config.yml", ".github/ISSUE_TEMPLATE/CONFIG.yaml", ".github/ISSUE_TEMPLATE/x.js",
+				".github/ISSUE_TEMPLATE/../workflows/ci.yml", ".github/ISSUE_TEMPLATE/sub/x.md", ".github/ISSUE_TEMPLATE/.md",
+				".github/PULL_REQUEST_TEMPLATE.yml", ".github/PULL_REQUEST_TEMPLATE/x.yml", "src/.github/ISSUE_TEMPLATE/bug.md",
+				".GITHUB/ISSUE_TEMPLATE/bug.md", ".github/issue_template/bug.md", ".github\\ISSUE_TEMPLATE\\bug.md"
+			];
+			for (const value of refused) {
+				expect(isRegistryFilePath(value)).withContext(value).toBeFalse();
+			}
+			for (const value of allowed.filter(x => x.includes("/.") || x.startsWith("."))) {
+				expect(isSafeRelativePath(value)).withContext(value).toBeFalse();
+			}
+			expect(isRegistryFilePath(undefined)).toBeFalse();
 		});
 	});
 

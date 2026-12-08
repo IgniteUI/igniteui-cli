@@ -156,7 +156,7 @@ describe("Unit - Registry commands", () => {
 		});
 
 		it("refuses an item with a hostile file path", async () => {
-			for (const hostile of ["../../outside.ts", ".github/workflows/steal.yml", "node_modules/react/index.js"]) {
+			for (const hostile of ["../../outside.ts", ".github/workflows/steal.yml", "node_modules/react/index.js", ".env", ".npmrc"]) {
 				routes["https://templates.example/r/orders-grid.json"] = item({ files: [{ path: hostile, content: "x" }] });
 				process.exitCode = undefined;
 				await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", skipRoute: true, yes: true }));
@@ -165,6 +165,48 @@ describe("Unit - Registry commands", () => {
 			}
 			expect(fs.readdirSync(project).sort()).toEqual(["ignite-ui-cli.json", "package.json"]);
 			expect(fs.existsSync(path.join(root, "outside.ts"))).toBeFalse();
+		});
+
+		it("adds the allowed dot files and GitHub templates, and keeps the ones the project has", async () => {
+			const files = [
+				...item().files,
+				{ path: ".env.example", content: "API_URL=\n" },
+				{ path: "src/app/__path__/data/.gitkeep", content: "" },
+				{ path: ".github/ISSUE_TEMPLATE/bug.yml", content: "name: Bug in $(ClassName)\n" },
+				{ path: ".github/PULL_REQUEST_TEMPLATE.md", content: "theirs" }
+			];
+			routes["https://templates.example/r/orders-grid.json"] = item({ files });
+			fs.mkdirSync(path.join(project, ".github"));
+			fs.writeFileSync(path.join(project, ".github/PULL_REQUEST_TEMPLATE.md"), "mine");
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", skipRoute: true, yes: true }));
+
+			expect(errors).toEqual([]);
+			expect(fs.readFileSync(path.join(project, ".env.example"), "utf8")).toBe("API_URL=\n");
+			expect(fs.readFileSync(path.join(project, "src/app/orders/data/.gitkeep"), "utf8")).toBe("");
+			expect(fs.readFileSync(path.join(project, ".github/ISSUE_TEMPLATE/bug.yml"), "utf8")).toBe("name: Bug in Orders\n");
+			expect(fs.readFileSync(path.join(project, ".github/PULL_REQUEST_TEMPLATE.md"), "utf8")).toBe("mine");
+			expect(fs.readdirSync(path.join(project, ".github")).sort()).toEqual(["ISSUE_TEMPLATE", "PULL_REQUEST_TEMPLATE.md"]);
+
+			const output = logs.join("\n");
+			expect(output).toContain("CREATE .env.example (hidden)");
+			expect(output).toContain("CREATE .github/ISSUE_TEMPLATE/bug.yml (hidden)");
+			expect(output).toContain("SKIP .github/PULL_REQUEST_TEMPLATE.md (already exists)");
+			expect(output).toContain("WARNING GitHub reads .github at the root of a repository only");
+			expect(output).not.toContain("orders.tsx (hidden)");
+		});
+
+		it("writes no dot file when the template is not confirmed or has only dot files", async () => {
+			routes["https://templates.example/r/orders-grid.json"] =
+				item({ files: [...item().files, { path: ".env.example", content: "x" }] });
+			spyOn(Util, "canPrompt").and.returnValue(false);
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", skipRoute: true }));
+			expect(logs.join("\n")).toContain("CREATE .env.example (hidden)");
+
+			routes["https://templates.example/r/orders-grid.json"] = item({ files: [{ path: ".env.example", content: "x" }] });
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", skipRoute: true, yes: true }));
+			expect(errors.join("")).toContain("no files other than dot files");
+
+			expect(fs.readdirSync(project).sort()).toEqual(["ignite-ui-cli.json", "package.json"]);
 		});
 
 		it("refuses to overwrite a file, also under assets", async () => {

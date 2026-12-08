@@ -4,7 +4,7 @@ import { Util } from "../util/Util";
 import { REGISTRY_ADD_FRAMEWORKS } from "./add";
 import { REGISTRY_TEMPLATE_FIELDS, REGISTRY_TEMPLATE_FILE } from "./cache";
 import { RegistryError, RegistryIndexItem, RegistryItem, RegistryItemFile, RegistrySource } from "./types";
-import { isSafeRelativePath, parseRegistryId, REGISTRY_LIMITS, validateItem } from "./validate";
+import { isRegistryFilePath, isSafeRelativePath, parseRegistryId, REGISTRY_FILE_PATH_HINT, REGISTRY_LIMITS, validateItem } from "./validate";
 
 const FILES_FOLDER = "files";
 const INDEX_FILE = "registry.json";
@@ -95,8 +95,8 @@ function readTemplateFolder(dir: string): RegistryItem {
 	}
 	const files: RegistryItemFile[] = [];
 	for (const filePath of paths) {
-		if (!isSafeRelativePath(filePath)) {
-			fail(`${FILES_FOLDER}/${filePath} is a path that is not allowed in a registry template.`);
+		if (!isRegistryFilePath(filePath)) {
+			fail(`${FILES_FOLDER}/${filePath} is a path that is not allowed in a registry template. ${REGISTRY_FILE_PATH_HINT}`);
 		}
 		const full = path.join(filesDir, filePath);
 		if (fs.statSync(full).size > REGISTRY_LIMITS.fileBytes) {
