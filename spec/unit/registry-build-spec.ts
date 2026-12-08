@@ -169,17 +169,35 @@ describe("Unit - Registry build and validate", () => {
 	});
 
 	describe("ig registry build", () => {
-		it("refuses a file that is not UTF-8 text outside the image extensions and writes nothing", () => {
-			template("orders", meta());
-			template("fonts", meta({ id: "fonts" }), { "src/assets/font.woff2": Buffer.from([0x77, 0x4f, 0xff, 0xfe, 0x00]) });
+		it("publishes a file that is not UTF-8 text as base64, with the notes of the template", () => {
+			const font = Buffer.from([0x77, 0x4f, 0xff, 0xfe, 0x00]);
+			template("fonts", meta({ id: "fonts", notes: "Import the font in\nstyles.css" }), {
+				"src/app/__path__/a.tsx": "A", "src/assets/font.woff2": font
+			});
 
 			subcommand("build")(args({ source: authoring, out: path.join(root, "public") }));
 
-			expect(process.exitCode).toBe(1);
-			expect(errors.join("")).toContain("fonts: files/src/assets/font.woff2 is not UTF-8 text");
-			expect(errors.join("")).toContain(".png, .jpg, .jpeg, .gif, .bmp and .ico");
-			expect(errors.join("")).toContain("Nothing was written.");
-			expect(fs.existsSync(path.join(root, "public"))).toBeFalse();
+			expect(errors).toEqual([]);
+			const document = JSON.parse(fs.readFileSync(path.join(root, "public", "fonts.json"), "utf8"));
+			expect(document.notes).toBe("Import the font in styles.css");
+			expect(document.files).toEqual([
+				{ path: "src/app/__path__/a.tsx", content: "A" },
+				{ path: "src/assets/font.woff2", encoding: "base64", content: font.toString("base64") }
+			]);
+		});
+
+		it("takes templates of the custom framework with any project type and says how they are added", async () => {
+			template("vue-card", meta({ id: "vue-card", framework: "custom", projectType: "vue-ts" }), { "src/components/__path__/a.vue": "A" });
+			template("orders", meta());
+			template("jq", meta({ id: "jq", framework: "jquery", projectType: "js" }));
+
+			await subcommand("validate")(args({ source: authoring }));
+
+			expect(logs.join("\n")).toContain("vue-card  custom (vue-ts), files only: ig add registers no route");
+			expect(logs.join("\n")).toContain("orders-grid  react (igr-ts)");
+			expect(logs.join("\n")).not.toContain("react (igr-ts), files only");
+			expect(errors.join("")).toContain("jq: Templates for jquery cannot be added from a registry");
+			expect(errors.join("")).toContain("1 of 3 templates have problems.");
 		});
 
 		it("asks for exactly one output and for the folder above a template with --index-only", () => {

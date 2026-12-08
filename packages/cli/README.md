@@ -156,6 +156,8 @@ Angular items list what the new component imports under `dependencies`, the way 
 ```
 Placeholders such as `<%=ClassName%>` in a file are replaced as text; template code (`<% %>`) in a registry item is never run.
 
+A registry can also hold templates for a framework or component library the CLI has no templates for, such as Vue. Such an item sets `"framework": "custom"` and a `projectType` label the registry chooses (`vue-ts`, for example), and is added only to a project whose `ignite-ui-cli.json` has the same `framework` and `projectType`. Its files are written with the placeholders replaced (`__path__`, `__filePrefix__`, `__ClassName__` in paths; `$(name)`, `$(ClassName)`, `$(filePrefix)`, `$(path)`, `$(camelCaseName)` in content) and nothing else in the project is changed: no route is registered. An item can say what is left to do in `"notes"`, a short text `ig add` prints after adding it.
+
 #### Publishing a registry
 A registry is built from a folder with one folder per template, each with a `template.json` and a `files/` folder. `ig generate template` creates such a folder:
 ```bash
@@ -167,7 +169,7 @@ ig registry validate .
 - **On GitHub:** run `ig registry build --index-only` in the folder and commit the `registry.json` it writes next to the template folders. The repository is the registry: `ig registry add @team github:acme/ig-templates`.
 - **On any HTTPS host:** run `ig registry build --out public/r` and upload the folder to static storage. It holds `registry.json` and one JSON file per template; the registry address is the folder's URL followed by `/{name}.json`.
 
-`build` writes nothing when a template has a problem. Files are published as text, except `.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp` and `.ico`, which are copied as they are; other binary files (fonts, for example) are refused. A template's `id` is lowercase letters, numbers and dashes, and it needs a `version`.
+`build` writes nothing when a template has a problem. Text files are published as text and have their placeholders replaced. `.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp` and `.ico` files, and any file that is not UTF-8 text (a font, for example), are copied as they are. A template's `id` is lowercase letters, numbers and dashes, and it needs a `version`.
 
 ### Build and run
 ```bash

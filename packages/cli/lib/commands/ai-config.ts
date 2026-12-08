@@ -231,7 +231,7 @@ async function promptForFrameworkId(): Promise<string> {
 	const frameRes: string = await InquirerWrapper.select({
 		name: "framework",
 		message: "Choose framework:",
-		choices: tm.getFrameworkNames(true).filter(x => x !== "jQuery"),
+		choices: tm.getFrameworkNames(true).filter(x => x !== "jQuery" && x !== "Custom"),
 		default: "Angular"
 	});
 	return tm.getFrameworkByName(frameRes)!.id;
@@ -255,7 +255,7 @@ const command: CommandModule = {
 		.option("framework", {
 			alias: "f",
 			describe: "Manually set project framework to configure AI for.",
-			choices: getTemplateManager()?.getFrameworkIds(true).filter(x => x !== "jquery"),
+			choices: getTemplateManager()?.getFrameworkIds(true).filter(x => x !== "jquery" && x !== "custom"),
 			type: "string"
 		}),
 	async handler(argv: ArgumentsCamelCase) {

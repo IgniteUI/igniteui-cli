@@ -68,6 +68,8 @@ export interface RegistryItem {
 	packages: string[];
 	/** Package ranges the item was written for */
 	requires: { [packageName: string]: string };
+	/** Shown after the item is added: the steps the CLI does not do */
+	notes?: string;
 	files: RegistryItemFile[];
 }
 

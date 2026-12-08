@@ -4,12 +4,13 @@ import { Util } from "../util/Util";
 import { REGISTRY_ADD_FRAMEWORKS } from "./add";
 import { REGISTRY_TEMPLATE_FIELDS, REGISTRY_TEMPLATE_FILE } from "./cache";
 import { RegistryError, RegistryIndexItem, RegistryItem, RegistryItemFile, RegistrySource } from "./types";
-import { isRegistryFilePath, isSafeRelativePath, parseRegistryId, REGISTRY_FILE_PATH_HINT, REGISTRY_LIMITS, validateItem } from "./validate";
+import {
+	isRegistryFilePath, isSafeRelativePath, isUtf8Text, parseRegistryId, REGISTRY_FILE_PATH_HINT, REGISTRY_LIMITS, validateItem
+} from "./validate";
 
 const FILES_FOLDER = "files";
 const INDEX_FILE = "registry.json";
 const SEARCH_DEPTH = 3;
-const BINARY_EXTENSIONS = ".png, .jpg, .jpeg, .gif, .bmp and .ico";
 
 export interface RegistryProblem {
 	/** Template folder or item id the problem is in; empty for the registry as a whole */
@@ -56,15 +57,6 @@ function listFiles(dir: string, relative = ""): string[] {
 		});
 }
 
-function isUtf8(data: Buffer): boolean {
-	try {
-		new TextDecoder("utf-8", { fatal: true }).decode(data);
-		return true;
-	} catch {
-		return false;
-	}
-}
-
 function readTemplateFolder(dir: string): RegistryItem {
 	const fail = (message: string): never => { throw new RegistryError("invalid_payload", message); };
 	let meta: { [key: string]: unknown };
@@ -102,12 +94,7 @@ function readTemplateFolder(dir: string): RegistryItem {
 		if (fs.statSync(full).size > REGISTRY_LIMITS.fileBytes) {
 			throw new RegistryError("too_large", `${FILES_FOLDER}/${filePath} is larger than ${REGISTRY_LIMITS.fileBytes} bytes.`);
 		}
-		const data = fs.readFileSync(full);
-		// everything but these images is read as text when the template is added, which would damage other bytes
-		if (!Util.isImageFile(filePath) && !isUtf8(data)) {
-			fail(`${FILES_FOLDER}/${filePath} is not UTF-8 text. Only ${BINARY_EXTENSIONS} files are copied as they are.`);
-		}
-		files.push({ path: filePath, data });
+		files.push({ path: filePath, data: fs.readFileSync(full) });
 	}
 	return validateItem(meta, files, meta.id as string);
 }
@@ -166,7 +153,10 @@ export function registryItemDocument(item: RegistryItem): { [key: string]: unkno
 	if (Object.keys(item.requires).length) {
 		document.requires = item.requires;
 	}
-	document.files = item.files.map(file => Util.isImageFile(file.path)
+	if (item.notes) {
+		document.notes = item.notes;
+	}
+	document.files = item.files.map(file => Util.isImageFile(file.path) || !isUtf8Text(file.data)
 		? { path: file.path, encoding: "base64", content: file.data.toString("base64") }
 		: { path: file.path, content: file.data.toString("utf8") });
 	return document;

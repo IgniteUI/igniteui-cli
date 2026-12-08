@@ -92,6 +92,16 @@ export function isRegistryFilePath(filePath: unknown): filePath is string {
 export const REGISTRY_FILE_PATH_HINT = "Dot files and folders are refused, except " +
 	`${REGISTRY_DOT_FILES.join(", ")} and the issue and pull request templates of .github.`;
 
+/** Whether a file is text that placeholders can be replaced in; anything else is copied as it is */
+export function isUtf8Text(data: Buffer): boolean {
+	try {
+		new TextDecoder("utf-8", { fatal: true }).decode(data);
+		return !data.includes(0);
+	} catch {
+		return false;
+	}
+}
+
 function invalid(message: string): never {
 	throw new RegistryError("invalid_payload", message);
 }
@@ -305,6 +315,10 @@ export function validateItem(raw: unknown, files: RegistryItemFile[], expectedId
 		requires: requirements(meta.requires),
 		files
 	};
+	const notes = text(meta.notes, "notes");
+	if (notes) {
+		item.notes = notes;
+	}
 	for (const field of ["addAsNgModuleDeclaration", "addAsNgModuleImport"] as const) {
 		const value = optionalFlag(field);
 		if (value !== undefined) {

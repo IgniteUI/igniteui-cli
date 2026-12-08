@@ -143,6 +143,7 @@ async function registryComponent(
 		getMissingPackages(templateOpts, installContext.packages),
 		updatePackageJSON(installContext),
 		recordRegistryAdd(plan),
+		(_host: Tree, context: SchematicContext) => plan.notes ? context.logger.info(plan.notes) : undefined,
 		(_host: Tree, _context: SchematicContext) => {
 			if (installContext.shouldInstall) {
 				_context.addTask(new NodePackageInstallTask());

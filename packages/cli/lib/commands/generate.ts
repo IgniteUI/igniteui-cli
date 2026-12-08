@@ -40,6 +40,9 @@ async function handler(argv: ArgumentsCamelCase<PositionalArgs>) {
 		}
 	} else {
 		projectLib = templateManager.getProjectLibrary(argv.framework!) as ProjectLibrary;
+		if (!projectLib) {
+			return Util.error("Framework not supported", "red");
+		}
 		argv.type = projectLib.projectType;
 	}
 

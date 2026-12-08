@@ -264,12 +264,99 @@ describe("Unit - Registry commands", () => {
 			expect(fs.existsSync(path.join(project, "src"))).toBeFalse();
 		});
 
-		it("is limited to Angular, React and Web Components projects", async () => {
+		it("is not available in jQuery projects", async () => {
 			writeConfig({ project: { framework: "jquery", projectType: "js", components: [] } });
 			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", yes: true }));
 
-			expect(errors.join("")).toContain("Angular, React and Web Components projects only");
+			expect(errors.join("")).toContain("Angular, React and Web Components projects, and to projects of another framework");
 			expect(globalThis.fetch).not.toHaveBeenCalled();
+		});
+
+		it("writes a file that is not text byte for byte", async () => {
+			const font = Buffer.from([0x77, 0x4f, 0xff, 0xfe, 0x00, 0x24, 0x28]);
+			routes["https://templates.example/r/orders-grid.json"] = item({
+				files: [...item().files, { path: "src/assets/__path__.woff2", content: font.toString("base64"), encoding: "base64" }]
+			});
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", skipRoute: true, yes: true }));
+
+			expect(errors).toEqual([]);
+			expect(fs.readFileSync(path.join(project, "src/assets/orders.woff2")).equals(font)).toBeTrue();
+		});
+	});
+
+	describe("ig add @namespace/template in a project of the custom framework", () => {
+		const vueItem = (extra: object = {}) => item({
+			id: "vue-card",
+			name: "Card",
+			framework: "custom",
+			projectType: "vue-ts",
+			packages: [],
+			notes: "Register the route in src/router.ts",
+			files: [
+				{ path: "src/components/__path__/__ClassName__.vue", content: "<template><p>$(name) $(camelCaseName) $(filePrefix)</p></template>\n" },
+				{ path: "src/components/__path__/index.ts", content: "export { default as $(ClassName) } from './$(ClassName).vue';\n" }
+			],
+			...extra
+		});
+		const customProject = (projectType = "vue-ts") => {
+			writeConfig({ project: { framework: "custom", projectType, components: [] } });
+			fs.mkdirSync(path.join(project, "src/app"), { recursive: true });
+			fs.writeFileSync(path.join(project, "src/app/app-routes.tsx"), "export const routes = [];\n");
+		};
+
+		beforeEach(() => {
+			routes["https://templates.example/r/vue-card.json"] = vueItem();
+		});
+
+		it("writes the files with the placeholders replaced, changes nothing else and shows the notes", async () => {
+			customProject();
+			await addCmd.handler(args({ template: "@acme/vue-card", name: "reports/Order Card", yes: true }));
+
+			expect(errors).toEqual([]);
+			expect(process.exitCode).toBeUndefined();
+			expect(fs.readFileSync(path.join(project, "src/components/reports/order-card/OrderCard.vue"), "utf8"))
+				.toBe("<template><p>Order Card orderCard order-card</p></template>\n");
+			expect(fs.readFileSync(path.join(project, "src/components/reports/order-card/index.ts"), "utf8"))
+				.toBe("export { default as OrderCard } from './OrderCard.vue';\n");
+			expect(fs.readFileSync(path.join(project, "src/app/app-routes.tsx"), "utf8")).toBe("export const routes = [];\n");
+			expect(readConfig().project.registryItems).toEqual([{ id: "@acme/vue-card", version: "1.2.0", name: "Order Card" }]);
+
+			const output = logs.join("\n");
+			expect(output).toContain("CREATE src/components/reports/order-card/OrderCard.vue");
+			expect(output).not.toContain("A route to the new view is added");
+			expect(output).toContain("View 'Order Card' added.");
+			expect(logs[logs.length - 1]).toBe("Register the route in src/router.ts");
+			expect(PackageManager.ensureIgniteUISource).not.toHaveBeenCalled();
+		});
+
+		it("refuses an item for another project type or framework", async () => {
+			customProject("svelte");
+			await addCmd.handler(args({ template: "@acme/vue-card", name: "card", yes: true }));
+			expect(errors.join("")).toContain("@acme/vue-card is a custom (vue-ts) template; this is a custom (svelte) project.");
+
+			customProject();
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", yes: true }));
+			expect(errors.join("")).toContain("@acme/orders-grid is a react (igr-ts) template; this is a custom (vue-ts) project.");
+			expect(fs.existsSync(path.join(project, "src/components"))).toBeFalse();
+		});
+
+		it("points to the registry when the command has no template, and has no built-in templates", async () => {
+			customProject();
+			await addCmd.handler(args({}));
+			expect(logs.join("\n")).toContain("ig add <namespace>/<template> <name>");
+
+			await addCmd.handler(args({ template: "grid", name: "orders" }));
+			expect(errors.join("")).toContain("Template doesn't exist in the current library");
+		});
+
+		it("is hidden from the framework choices", () => {
+			const manager = new TemplateManager();
+			expect(manager.getFrameworkIds()).not.toContain("custom");
+			expect(manager.getFrameworkNames()).not.toContain("Custom");
+			expect(manager.getFrameworkById("custom")).toBeDefined();
+			expect(manager.getProjectLibrary("custom")).toBeNull();
+			expect(manager.getProjectLibrary("custom", "vue-ts")!.templates).toEqual([]);
+			expect(manager.getProjectLibrary("custom", "vue-ts")).toBe(manager.getProjectLibrary("custom", "vue-ts"));
 		});
 	});
 

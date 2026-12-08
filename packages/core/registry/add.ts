@@ -10,10 +10,13 @@ import { REGISTRY_TEMPLATE_FIELDS, REGISTRY_TEMPLATE_FILE, writeRegistryItemToCa
 import { resolveRegistry } from "./config";
 import { checkRegistryRequires } from "./requires";
 import { FetchLike, RegistryError } from "./types";
-import { isHiddenPath, isRegistryFilePath, isSafeRelativePath, parseRegistryId } from "./validate";
+import { isHiddenPath, isRegistryFilePath, isSafeRelativePath, isUtf8Text, parseRegistryId } from "./validate";
+
+/** The framework of projects the CLI has no templates of its own for; the project type tells them apart */
+export const REGISTRY_CUSTOM_FRAMEWORK = "custom";
 
 /** Frameworks a template from a registry can be added to */
-export const REGISTRY_ADD_FRAMEWORKS = ["angular", "react", "webcomponents"];
+export const REGISTRY_ADD_FRAMEWORKS = ["angular", "react", "webcomponents", REGISTRY_CUSTOM_FRAMEWORK];
 
 export interface RegistryAddRequest {
 	/** `@namespace/id` */
@@ -46,6 +49,8 @@ export interface RegistryAddPlan {
 	files: RegistryAddFile[];
 	/** Dot files of the item the project already has; they are left as they are */
 	skipped: string[];
+	/** Text of the item for after the files are written */
+	notes?: string;
 	warnings: string[];
 }
 
@@ -85,7 +90,8 @@ export async function planRegistryAdd(request: RegistryAddRequest): Promise<Regi
 	const { framework, projectType } = request;
 	if (!REGISTRY_ADD_FRAMEWORKS.includes(framework)) {
 		throw new RegistryError("framework_mismatch",
-			"Templates from a registry can be added to Angular, React and Web Components projects only.");
+			"Templates from a registry can be added to Angular, React and Web Components projects, " +
+			"and to projects of another framework that were created from a registry.");
 	}
 	const fileName = request.name.trim();
 	const name = Util.nameFromPath(fileName);
@@ -147,7 +153,7 @@ export async function planRegistryAdd(request: RegistryAddRequest): Promise<Regi
 		files.push({
 			target,
 			...(hidden ? { hidden } : {}),
-			content: Util.isImageFile(target)
+			content: Util.isImageFile(target) || !isUtf8Text(file.data)
 				? file.data
 				: Buffer.from(Util.applyConfigTransformation(file.data.toString(), contentConfig))
 		});
@@ -157,7 +163,10 @@ export async function planRegistryAdd(request: RegistryAddRequest): Promise<Regi
 	if (files.some(file => file.target.startsWith(".github/")) && !project.fileExists(".git/HEAD") && !project.fileExists(".git")) {
 		warnings.push("GitHub reads .github at the root of a repository only, and this folder is not one. Move the folder there.");
 	}
-	return { itemId, name, version: item.version, location: registry.location, template, files, skipped, warnings };
+	return {
+		itemId, name, version: item.version, location: registry.location, template, files, skipped, warnings,
+		...(item.notes ? { notes: item.notes } : {})
+	};
 }
 
 /** What the user is shown before they confirm */
@@ -169,7 +178,7 @@ export function describeRegistryAdd(plan: RegistryAddPlan, skipRoute = false): s
 	lines.push(...plan.files.map(file => `CREATE ${file.target}${file.hidden ? " (hidden)" : ""}`));
 	lines.push(...plan.skipped.map(target => `SKIP ${target} (already exists)`));
 	lines.push(...plan.template.packages.map(packageName => `INSTALL ${packageName}`));
-	if (!skipRoute) {
+	if (!skipRoute && plan.template.framework !== REGISTRY_CUSTOM_FRAMEWORK) {
 		lines.push("A route to the new view is added to the app.");
 	}
 	lines.push(...plan.warnings.map(warning => `WARNING ${warning}`));
@@ -177,11 +186,11 @@ export function describeRegistryAdd(plan: RegistryAddPlan, skipRoute = false): s
 }
 
 /**
- * Writes the dot files of a plan. `Util.processTemplates`, which writes the other files in the CLI, leaves them out.
+ * Writes the files of a plan, the ones the user was shown, into the project.
  * @param root the project folder
  */
-export function writeRegistryHiddenFiles(plan: RegistryAddPlan, root: string): void {
-	for (const file of plan.files.filter(x => x.hidden)) {
+export function writeRegistryFiles(plan: RegistryAddPlan, root: string): void {
+	for (const file of plan.files) {
 		const target = path.join(root, file.target);
 		fs.mkdirSync(path.dirname(target), { recursive: true });
 		// never over a file that appeared since the plan was made

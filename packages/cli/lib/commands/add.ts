@@ -1,9 +1,10 @@
 import {
 	AddTemplateArgs, App, BaseTemplateManager, Config, describeRegistryAdd, GoogleAnalytics, InquirerWrapper, PackageManager,
 	planRegistryAdd, ProjectConfig, ProjectLibrary, recordRegistryItem, RegistryAddPlan, RegistryError, TEMPLATE_MANAGER, Template,
-	Util, writeRegistryHiddenFiles
+	Util, writeRegistryFiles
 } from "@igniteui/cli-core";
 import { PromptSession } from "./../PromptSession";
+import { CUSTOM_FRAMEWORK } from "../templates/CustomTemplate";
 import { AddCommandType, PositionalArgs } from "./types";
 import { ArgumentsCamelCase, Argv } from "yargs";
 
@@ -23,6 +24,7 @@ async function addFromRegistry(
 	argv: ArgumentsCamelCase<PositionalArgs>, config: Config, templateManager: BaseTemplateManager
 ): Promise<void> {
 	const { framework, projectType } = config.project;
+	const custom = framework === CUSTOM_FRAMEWORK;
 	const fileName = argv.name!.trim();
 	let plan: RegistryAddPlan;
 	try {
@@ -61,17 +63,28 @@ async function addFromRegistry(
 		cd2: projectType
 	});
 
-	if (!await command.addTemplate(fileName, template, { modulePath: argv.module, skipRoute: argv.skipRoute })) {
-		process.exitCode = 1;
-		return;
+	// the files of the plan, not the cache folder: what is written is what was shown
+	try {
+		writeRegistryFiles(plan, process.cwd());
+	} catch (error) {
+		return failRegistryAdd(`The template was not added: ${(error as Error).message}`);
 	}
-	writeRegistryHiddenFiles(plan, process.cwd());
+	template.registerInProject(process.cwd(), fileName, { modulePath: argv.module, skipRoute: argv.skipRoute });
+	templateManager.updateProjectConfiguration(template);
+	template.packages.forEach(x => PackageManager.queuePackage(x));
+	Util.log(`${Util.greenCheck()} View '${plan.name}' added.`);
+
 	const localConfig = ProjectConfig.localConfig();
 	recordRegistryItem(localConfig, plan);
 	ProjectConfig.setConfig(localConfig);
 
 	await PackageManager.flushQueue(true);
-	await PackageManager.ensureIgniteUISource(config.packagesInstalled, templateManager);
+	if (!custom) {
+		await PackageManager.ensureIgniteUISource(config.packagesInstalled, templateManager);
+	}
+	if (plan.notes) {
+		Util.log(plan.notes);
+	}
 }
 
 const command: AddCommandType = {
@@ -158,6 +171,11 @@ const command: AddCommandType = {
 			config.project.projectType
 		) as ProjectLibrary;
 
+		if (!argv.template && !argv.name && framework.id === CUSTOM_FRAMEWORK) {
+			Util.log("This project takes templates from a template registry. List them with: ig list --registry <namespace>");
+			Util.log("Add one with: ig add <namespace>/<template> <name>");
+			return;
+		}
 		if (!argv.template && !argv.name) {
 			const prompts = new PromptSession();
 			await prompts.chooseActionLoop(frameworkLibrary);

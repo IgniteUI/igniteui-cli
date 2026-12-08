@@ -136,6 +136,9 @@ const command: NewCommandType = {
 			}
 		} else {
 			projectLib = templateManager?.getProjectLibrary(argv.framework!) as ProjectLibrary;
+			if (!projectLib) {
+				return Util.error("Framework not supported", "red");
+			}
 		}
 
 		if (templateManager?.getFrameworkById(argv.framework!)!.id === "angular" && projectLib.projectType === "igx-ts") {
