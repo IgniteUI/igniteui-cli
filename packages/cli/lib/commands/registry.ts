@@ -1,5 +1,5 @@
 import {
-	buildRegistry, Config, createRegistrySource, getConfiguredRegistries, GoogleAnalytics, isRegistryNamespace, ProjectConfig,
+	buildRegistry, Config, createRegistrySource, getConfiguredRegistries, GoogleAnalytics, isRegistryNamespace, isRegistryProject, ProjectConfig,
 	readRegistrySource, REGISTRY_CUSTOM_FRAMEWORK, RegistryConfigEntry, RegistryError, RegistryProblem, resolveRegistry, Util, validateRegistry
 } from "@igniteui/cli-core";
 import * as path from "path";
@@ -165,7 +165,8 @@ async function validateHandler(argv: ArgumentsCamelCase<PositionalArgs>): Promis
 		problems = source.problems;
 		for (const { item } of source.items) {
 			Util.log(`  ${item.id}  ${item.framework} (${item.projectType})` +
-				(item.framework === REGISTRY_CUSTOM_FRAMEWORK ? ", files only: ig add registers no route" : ""));
+				(isRegistryProject(item) ? ", project template"
+					: item.framework === REGISTRY_CUSTOM_FRAMEWORK ? ", files only: ig add registers no route" : ""));
 		}
 	}
 	reportProblems(problems);

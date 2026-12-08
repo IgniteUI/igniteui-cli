@@ -160,17 +160,27 @@ async function listRegistry(namespace: string, framework?: string, projectType?:
 		return Util.log(`${namespace} (${location}) has no templates${scope}.`);
 	}
 
-	Util.log(`Templates in ${namespace} (${location})${scope}:`);
 	const idLength = Math.max(...items.map(x => x.id.length)) + namespace.length + 1;
-	for (const item of items) {
-		const details = [
-			item.version,
-			framework ? "" : `${item.framework} (${item.projectType})`,
-			item.description
-		].filter(x => x).join("  ");
-		Util.log("\t" + `${namespace}/${item.id}`.padEnd(idLength + 5) + details);
+	const print = (title: string, group: typeof items) => {
+		if (!group.length) {
+			return;
+		}
+		Util.log(`${title} in ${namespace} (${location})${scope}:`);
+		for (const item of group) {
+			const details = [
+				item.version,
+				framework ? "" : `${item.framework} (${item.projectType})`,
+				item.description
+			].filter(x => x).join("  ");
+			Util.log("\t" + `${namespace}/${item.id}`.padEnd(idLength + 5) + details);
+		}
+	};
+	const templates = items.filter(x => x.type !== "project");
+	print("Templates", templates);
+	if (templates.length) {
+		Util.log(`Add one with: ig add ${namespace}/<template> <name>`);
 	}
-	Util.log(`Add one with: ig add ${namespace}/<template> <name>`);
+	print("Project templates", items.filter(x => x.type === "project"));
 }
 
 function listAllFrameworks() {

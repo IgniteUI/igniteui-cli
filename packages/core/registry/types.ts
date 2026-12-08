@@ -36,6 +36,8 @@ export interface RegistryIndexItem {
 	requires?: { [packageName: string]: string };
 	/** GitHub registries: folder of the item in the repository, the id by default */
 	path?: string;
+	/** Set for a project template; a view template has none */
+	type?: "project";
 }
 
 export interface RegistryIndex {
@@ -73,12 +75,33 @@ export interface RegistryItem {
 	files: RegistryItemFile[];
 }
 
+/** A validated project template: a whole project as a file tree. Nothing of it is run by the CLI. */
+export interface RegistryProjectItem {
+	type: "project";
+	id: string;
+	name: string;
+	description: string;
+	framework: string;
+	projectType: string;
+	version: string;
+	/** Package ranges the item was written for */
+	requires: { [packageName: string]: string };
+	/** Shown after the project is created */
+	notes?: string;
+	/** Whether the project name is filled into the files; off for a tree taken from a project as it is */
+	placeholders: boolean;
+	files: RegistryItemFile[];
+}
+
 /** Where items come from */
 export interface RegistrySource {
 	/** Shown to the user before anything is written */
 	readonly location: string;
 	getIndex(): Promise<RegistryIndex>;
+	/** A view template. @throws RegistryError `unsupported_item` for an item of another type */
 	getItem(id: string): Promise<RegistryItem>;
+	/** A project template. @throws RegistryError `unsupported_item` for an item of another type */
+	getProject(id: string): Promise<RegistryProjectItem>;
 }
 
 /** Headers of a private registry and the only origin they are sent to */

@@ -1,8 +1,12 @@
-import { App, GitHubRegistrySource, GoogleAnalytics, PackageManager, TEMPLATE_MANAGER, Util } from "@igniteui/cli-core";
+import {
+	App, GitHubRegistrySource, GoogleAnalytics, isRegistryProject, PackageManager, readRegistrySource, registryItemDocument, resolveRegistry,
+	TEMPLATE_MANAGER, Util
+} from "@igniteui/cli-core";
 import * as fs from "fs";
 import * as path from "path";
 import { default as addCmd } from "../../packages/cli/lib/commands/add";
 import { default as generateCmd } from "../../packages/cli/lib/commands/generate";
+import { default as listCmd } from "../../packages/cli/lib/commands/list";
 import { default as registryCmd } from "../../packages/cli/lib/commands/registry";
 import { TemplateManager } from "../../packages/cli/lib/TemplateManager";
 
@@ -318,6 +322,146 @@ describe("Unit - Registry build and validate", () => {
 					}
 				}
 			}
+		});
+	});
+
+	describe("project templates", () => {
+		const lockBytes = Buffer.from([0x00, 0xff, 0xfe, 0x24, 0x28]);
+		const projectFiles = {
+			"package.json": JSON.stringify({ name: "$(name)", scripts: { dev: "vite" } }),
+			".gitignore": "node_modules\n",
+			".npmrc": "legacy-peer-deps=true\n",
+			".github/workflows/ci.yml": "on: push\n",
+			"src/main.ts": "console.log('$(name)');\n",
+			"public/font.woff2": lockBytes
+		};
+		const projectMeta = (extra: object = {}) => meta({
+			id: "vue-starter", name: "Vue starter", framework: "custom", projectType: "vue-ts", type: "project",
+			notes: "Run npm run dev", ...extra
+		});
+		let saved: { [name: string]: string | undefined };
+
+		beforeEach(() => {
+			saved = { GH_TOKEN: process.env.GH_TOKEN, GITHUB_TOKEN: process.env.GITHUB_TOKEN };
+			delete process.env.GH_TOKEN;
+			delete process.env.GITHUB_TOKEN;
+			template("vue-starter", projectMeta(), projectFiles);
+			template("vue-card", meta({ id: "vue-card", framework: "custom", projectType: "vue-ts" }), { "src/components/__path__/a.vue": "A" });
+		});
+		afterEach(() => {
+			for (const [name, value] of Object.entries(saved)) {
+				if (value !== undefined) {
+					process.env[name] = value;
+				}
+			}
+		});
+
+		const serveBuilt = (out: string) => {
+			for (const file of fs.readdirSync(out)) {
+				routes[`https://templates.example/r/${file}`] = () => new Response(fs.readFileSync(path.join(out, file)));
+			}
+		};
+
+		it("are built with their dot files and read back from an HTTPS registry", async () => {
+			const out = path.join(root, "public");
+			subcommand("build")(args({ source: authoring, out }));
+			expect(errors).toEqual([]);
+
+			const index = JSON.parse(fs.readFileSync(path.join(out, "registry.json"), "utf8")).items;
+			expect(index.map((x: { id: string, type: string }) => [x.id, x.type])).toEqual([["vue-card", "template"], ["vue-starter", "project"]]);
+			const document = JSON.parse(fs.readFileSync(path.join(out, "vue-starter.json"), "utf8"));
+			expect(document).toEqual(jasmine.objectContaining({ type: "project", id: "vue-starter", framework: "custom", notes: "Run npm run dev" }));
+			expect(Object.keys(document)).not.toContain("placeholders");
+
+			serveBuilt(out);
+			const registry = resolveRegistry("@acme");
+			const project = await registry.getProject("vue-starter");
+			expect(project).toEqual(jasmine.objectContaining({
+				type: "project", id: "vue-starter", name: "Vue starter", framework: "custom", projectType: "vue-ts",
+				version: "1.2.0", placeholders: true, notes: "Run npm run dev"
+			}));
+			expect(project.files.map(x => x.path).sort()).toEqual(Object.keys(projectFiles).sort());
+			expect(project.files.find(x => x.path === "public/font.woff2")!.data.equals(lockBytes)).toBeTrue();
+			expect((await registry.getIndex()).items.find(x => x.id === "vue-starter")!.type).toBe("project");
+			expect((await registry.getIndex()).items.find(x => x.id === "vue-card")!.type).toBeUndefined();
+		});
+
+		it("are read from a GitHub registry at one commit", async () => {
+			subcommand("build")(args({ source: authoring, indexOnly: true }));
+			expect(errors).toEqual([]);
+			serveAsGitHub(authoring);
+
+			const registry = resolveRegistry("@team");
+			const project = await registry.getProject("vue-starter");
+			expect(project.files.map(x => x.path).sort()).toEqual(Object.keys(projectFiles).sort());
+			expect(project.files.find(x => x.path === ".github/workflows/ci.yml")!.data.toString()).toBe("on: push\n");
+			expect(requested().some(url => url.includes("/HEAD/vue-starter/"))).toBeFalse();
+		});
+
+		it("cannot be added to a project, and a view template is not a project", async () => {
+			const out = path.join(root, "public");
+			subcommand("build")(args({ source: authoring, out }));
+			serveBuilt(out);
+
+			await addCmd.handler(args({ template: "@acme/vue-starter", name: "app", yes: true }));
+			expect(errors.join("")).toContain(`"vue-starter" is a project template. It creates a project and cannot be added to one.`);
+			expect(fs.readdirSync(project).sort()).toEqual(["ignite-ui-cli.json", "package.json"]);
+
+			const registry = resolveRegistry("@acme");
+			await expectAsync(registry.getProject("vue-card")).toBeRejectedWithError(/is a view template, not a project template/);
+
+			subcommand("build")(args({ source: authoring, indexOnly: true }));
+			serveAsGitHub(authoring);
+			const team = resolveRegistry("@team");
+			await expectAsync(team.getItem("vue-starter")).toBeRejectedWithError(/is a project template/);
+			await expectAsync(team.getProject("vue-card")).toBeRejectedWithError(/is a view template/);
+		});
+
+		it("are validated from a folder and from a registry, and listed in their own group", async () => {
+			await subcommand("validate")(args({ source: authoring }));
+			expect(errors).toEqual([]);
+			expect(logs.join("\n")).toContain("vue-starter  custom (vue-ts), project template");
+			expect(logs.join("\n")).toContain("2 templates are valid.");
+
+			const out = path.join(root, "public");
+			subcommand("build")(args({ source: authoring, out }));
+			serveBuilt(out);
+			logs.length = 0;
+			await subcommand("validate")(args({ source: "@acme" }));
+			expect(errors).toEqual([]);
+			expect(logs.join("\n")).toContain("2 templates are valid.");
+
+			fs.rmSync(path.join(project, "ignite-ui-cli.json"));
+			fs.writeFileSync(path.join(root, "home", "ignite-ui-cli.json"), JSON.stringify({ registries: { "@acme": REGISTRY_URL } }));
+			logs.length = 0;
+			await listCmd.handler(args({ registry: "@acme" }));
+			const output = logs.join("\n");
+			expect(output).toContain(`Templates in @acme (${REGISTRY_URL}):`);
+			expect(output).toContain(`Project templates in @acme (${REGISTRY_URL}):`);
+			expect(output.indexOf("@acme/vue-card")).toBeLessThan(output.indexOf("Project templates in"));
+			expect(output.indexOf("@acme/vue-starter")).toBeGreaterThan(output.indexOf("Project templates in"));
+		});
+
+		it("refuse the repository data, node_modules and the CLI's own config", async () => {
+			for (const [id, filePath] of [["git", ".git/config"], ["nested", "packages/a/.git/HEAD"], ["config", "ignite-ui-cli.json"]]) {
+				template(id, projectMeta({ id }), { "package.json": "{}", [filePath]: "x" });
+			}
+			template("typed", projectMeta({ id: "typed", placeholders: "no" }), { "package.json": "{}" });
+			template("as-is", projectMeta({ id: "as-is", placeholders: false }), { "package.json": "{}", "apps/web/ignite-ui-cli.json": "{}" });
+
+			await subcommand("validate")(args({ source: authoring }));
+
+			const output = errors.join("");
+			expect(output).toContain("git: files/.git/config is a path that is not allowed in a project template.");
+			expect(output).toContain("nested: files/packages/a/.git/HEAD is a path that is not allowed in a project template.");
+			expect(output).toContain("config: files/ignite-ui-cli.json is a path that is not allowed in a project template.");
+			expect(output).toContain(`typed: "placeholders" must be true or false.`);
+			expect(output).not.toContain("as-is:");
+			expect(output).toContain("4 of 7 templates have problems.");
+
+			const item = readRegistrySource(authoring).items.find(x => x.item.id === "as-is")!.item;
+			expect(isRegistryProject(item) && item.placeholders).toBeFalse();
+			expect(registryItemDocument(item).placeholders).toBeFalse();
 		});
 	});
 });

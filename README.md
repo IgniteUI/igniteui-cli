@@ -198,6 +198,8 @@ ig registry validate .
 - **On GitHub:** run `ig registry build --index-only` in the folder and commit the `registry.json` it writes next to the template folders. The repository is the registry: `ig registry add @team github:acme/ig-templates`.
 - **On any HTTPS host:** run `ig registry build --out public/r` and upload the folder to static storage. It holds `registry.json` and one JSON file per template; the registry address is the folder's URL followed by `/{name}.json`.
 
+A registry can also hold project templates. A project template is a folder of the same shape whose `template.json` sets `"type": "project"` and whose `files/` folder is the whole project. It may contain dot files and dot folders, but not `.git`, `node_modules` or an `ignite-ui-cli.json` at its root, and it may be larger than a view template (1000 files, 20 MB). `"placeholders": false` marks a tree that is used as it is. `ig registry build` and `validate` handle project templates, and `ig list --registry` lists them in their own group; `ig add` refuses them. Creating a project from one is not available yet.
+
 `build` writes nothing when a template has a problem. Text files are published as text and have their placeholders replaced. `.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp` and `.ico` files, and any file that is not UTF-8 text (a font, for example), are copied as they are. A template's `id` is lowercase letters, numbers and dashes, and it needs a `version`.
 
 ### Build and run

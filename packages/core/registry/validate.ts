@@ -1,5 +1,7 @@
 import { TemplateDependency } from "../types/TemplateDependency";
-import { RegistryError, RegistryIndex, RegistryIndexItem, RegistryItem, RegistryItemFile } from "./types";
+import {
+	RegistryError, RegistryIndex, RegistryIndexItem, RegistryItem, RegistryItemFile, RegistryProjectItem
+} from "./types";
 
 export const REGISTRY_LIMITS = {
 	files: 200,
@@ -8,8 +10,17 @@ export const REGISTRY_LIMITS = {
 	/** Largest response read from a registry, an item JSON with base64 content included */
 	responseBytes: 8 * 1024 * 1024,
 	indexItems: 1000,
-	text: 500
+	text: 500,
+	/** A project template is a whole project, lockfile included */
+	project: {
+		files: 1000,
+		fileBytes: 4 * 1024 * 1024,
+		itemBytes: 20 * 1024 * 1024,
+		responseBytes: 32 * 1024 * 1024
+	}
 };
+
+export type RegistryFileLimits = Pick<typeof REGISTRY_LIMITS, "files" | "fileBytes" | "itemBytes">;
 
 const NAMESPACE_PATTERN = /^@[a-z0-9][a-z0-9-]{0,63}$/;
 const ITEM_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,99}$/;
@@ -89,6 +100,16 @@ export function isRegistryFilePath(filePath: unknown): filePath is string {
 		|| (REGISTRY_DOT_FILES.includes(name) && !isHiddenPath(segments.join("/")));
 }
 
+/**
+ * Whether a project template can hold a file at this path. A project is a whole tree, so dot files and
+ * dot folders are part of it. The repository data and the CLI's own config are not.
+ */
+export function isProjectFilePath(filePath: unknown): filePath is string {
+	return isContainedPath(filePath)
+		&& !filePath.split("/").some(segment => segment.toLowerCase() === ".git")
+		&& filePath.toLowerCase() !== "ignite-ui-cli.json";
+}
+
 export const REGISTRY_FILE_PATH_HINT = "Dot files and folders are refused, except " +
 	`${REGISTRY_DOT_FILES.join(", ")} and the issue and pull request templates of .github.`;
 
@@ -144,10 +165,63 @@ function packageSpec(value: unknown): string {
 	return value;
 }
 
-/** Items without a `type` are templates; other kinds are for a newer CLI */
+/** Items without a `type` are templates; kinds other than these two are for a newer CLI */
 function isTemplateType(value: unknown): boolean {
 	return value === undefined || value === "template";
 }
+
+const PROJECT_TYPE = "project";
+
+/**
+ * Stops when an item is of another type than the one asked for. Called before the files of the item
+ * are looked at: the two types have different limits and path rules.
+ */
+export function checkItemType(raw: unknown, expected: "template" | "project", id: string): void {
+	const type = record(raw, "The registry item").type;
+	if (expected === "template" ? isTemplateType(type) : type === PROJECT_TYPE) {
+		return;
+	}
+	if (type === PROJECT_TYPE) {
+		throw new RegistryError("unsupported_item", `"${id}" is a project template. It creates a project and cannot be added to one.`);
+	}
+	if (isTemplateType(type)) {
+		throw new RegistryError("unsupported_item", `"${id}" is a view template, not a project template. Add it to a project with ig add.`);
+	}
+	throw new RegistryError("unsupported_item",
+		`"${id}" is not a template (${text(String(type), "type")}). This version of the CLI can't use it; try a newer one.`);
+}
+
+/** The checks every file list gets, with the limits and the path rule of the item's type */
+function checkFiles(files: RegistryItemFile[], limits: RegistryFileLimits, isAllowed: (filePath: unknown) => boolean, hint: string): void {
+	if (!files.length) {
+		invalid("The item has no files.");
+	}
+	if (files.length > limits.files) {
+		throw new RegistryError("too_large", `The item has ${files.length} files; the limit is ${limits.files}.`);
+	}
+	let total = 0;
+	const seen = new Set<string>();
+	for (const file of files) {
+		if (!isAllowed(file.path)) {
+			invalid(`The item has a file path that is not allowed: ${text(String(file.path), "path")}. ${hint}`);
+		}
+		// file systems that ignore case would write both to one file
+		const key = file.path.toLowerCase();
+		if (seen.has(key)) {
+			invalid(`The item lists ${file.path} more than once.`);
+		}
+		seen.add(key);
+		if (file.data.length > limits.fileBytes) {
+			throw new RegistryError("too_large", `${file.path} is larger than ${limits.fileBytes} bytes.`);
+		}
+		total += file.data.length;
+	}
+	if (total > limits.itemBytes) {
+		throw new RegistryError("too_large", `The item's files are larger than ${limits.itemBytes} bytes in total.`);
+	}
+}
+
+export const PROJECT_FILE_PATH_HINT = "A project template cannot hold .git, node_modules or ignite-ui-cli.json.";
 
 function requirements(value: unknown): { [packageName: string]: string } {
 	const result: { [packageName: string]: string } = {};
@@ -215,7 +289,8 @@ export function validateIndex(raw: unknown): RegistryIndex {
 		invalid(`The registry index must have an "items" list of up to ${REGISTRY_LIMITS.indexItems} entries.`);
 	}
 	return {
-		items: items.map(entry => record(entry, "An entry of the registry index")).filter(item => isTemplateType(item.type))
+		items: items.map(entry => record(entry, "An entry of the registry index"))
+		.filter(item => isTemplateType(item.type) || item.type === PROJECT_TYPE)
 		.map((item): RegistryIndexItem => {
 			if (typeof item.id !== "string" || !ITEM_ID_PATTERN.test(item.id)) {
 				invalid(`The registry index has an entry with an id that is not allowed.`);
@@ -234,7 +309,8 @@ export function validateIndex(raw: unknown): RegistryIndex {
 				projectType: token(item.projectType, "projectType"),
 				version: item.version as string | undefined,
 				requires: requirements(item.requires),
-				path: item.path as string | undefined
+				path: item.path as string | undefined,
+				...(item.type === PROJECT_TYPE ? { type: PROJECT_TYPE } : {})
 			};
 		})
 	};
@@ -251,10 +327,7 @@ export function validateItem(raw: unknown, files: RegistryItemFile[], expectedId
 	if (meta.id !== expectedId) {
 		invalid(`The registry answered with a different item than "${expectedId}".`);
 	}
-	if (!isTemplateType(meta.type)) {
-		throw new RegistryError("unsupported_item",
-			`"${expectedId}" is not a template (${text(String(meta.type), "type")}). This version of the CLI can't add it; try a newer one.`);
-	}
+	checkItemType(meta, "template", expectedId);
 	const version = meta.version ?? fallbackVersion;
 	if (typeof version !== "string" || !VERSION_PATTERN.test(version)) {
 		invalid(`"version" is missing or has a value that is not allowed.`);
@@ -266,34 +339,9 @@ export function validateItem(raw: unknown, files: RegistryItemFile[], expectedId
 		return value === undefined ? byDefault : value as boolean;
 	};
 
-	if (!files.length) {
-		invalid("The item has no files.");
-	}
-	if (files.length > REGISTRY_LIMITS.files) {
-		throw new RegistryError("too_large", `The item has ${files.length} files; the limit is ${REGISTRY_LIMITS.files}.`);
-	}
-	let total = 0;
-	const seen = new Set<string>();
-	for (const file of files) {
-		if (!isRegistryFilePath(file.path)) {
-			invalid(`The item has a file path that is not allowed: ${text(String(file.path), "path")}. ${REGISTRY_FILE_PATH_HINT}`);
-		}
-		// file systems that ignore case would write both to one file
-		const key = file.path.toLowerCase();
-		if (seen.has(key)) {
-			invalid(`The item lists ${file.path} more than once.`);
-		}
-		seen.add(key);
-		if (file.data.length > REGISTRY_LIMITS.fileBytes) {
-			throw new RegistryError("too_large", `${file.path} is larger than ${REGISTRY_LIMITS.fileBytes} bytes.`);
-		}
-		total += file.data.length;
-	}
+	checkFiles(files, REGISTRY_LIMITS, isRegistryFilePath, REGISTRY_FILE_PATH_HINT);
 	if (files.every(file => isHiddenPath(file.path))) {
 		invalid("The item has no files other than dot files.");
-	}
-	if (total > REGISTRY_LIMITS.itemBytes) {
-		throw new RegistryError("too_large", `The item's files are larger than ${REGISTRY_LIMITS.itemBytes} bytes in total.`);
 	}
 
 	const framework = token(meta.framework, "framework");
@@ -328,14 +376,53 @@ export function validateItem(raw: unknown, files: RegistryItemFile[], expectedId
 	return item;
 }
 
+/**
+ * Builds a project template from untrusted data. Only the fields of `RegistryProjectItem` are read.
+ * @param expectedId the id the item was asked for by
+ * @param fallbackVersion used when the item names no version, e.g. a commit of a GitHub registry
+ */
+export function validateProject(raw: unknown, files: RegistryItemFile[], expectedId: string, fallbackVersion?: string): RegistryProjectItem {
+	const meta = record(raw, "The registry item");
+	if (meta.id !== expectedId) {
+		invalid(`The registry answered with a different item than "${expectedId}".`);
+	}
+	checkItemType(meta, PROJECT_TYPE, expectedId);
+	const version = meta.version ?? fallbackVersion;
+	if (typeof version !== "string" || !VERSION_PATTERN.test(version)) {
+		invalid(`"version" is missing or has a value that is not allowed.`);
+	}
+	if (meta.placeholders !== undefined && typeof meta.placeholders !== "boolean") {
+		invalid(`"placeholders" must be true or false.`);
+	}
+	checkFiles(files, REGISTRY_LIMITS.project, isProjectFilePath, PROJECT_FILE_PATH_HINT);
+
+	const item: RegistryProjectItem = {
+		type: PROJECT_TYPE,
+		id: expectedId,
+		name: text(meta.name, "name") || expectedId,
+		description: text(meta.description, "description"),
+		framework: token(meta.framework, "framework"),
+		projectType: token(meta.projectType, "projectType"),
+		version,
+		requires: requirements(meta.requires),
+		placeholders: meta.placeholders !== false,
+		files
+	};
+	const notes = text(meta.notes, "notes");
+	if (notes) {
+		item.notes = notes;
+	}
+	return item;
+}
+
 /** Decodes the `files` list of an item served as one JSON document */
-export function decodeItemFiles(raw: unknown): RegistryItemFile[] {
+export function decodeItemFiles(raw: unknown, limit = REGISTRY_LIMITS.files): RegistryItemFile[] {
 	const files = record(raw, "The registry item").files;
 	if (!Array.isArray(files)) {
 		invalid(`The item has no "files" list.`);
 	}
-	if (files.length > REGISTRY_LIMITS.files) {
-		throw new RegistryError("too_large", `The item has ${files.length} files; the limit is ${REGISTRY_LIMITS.files}.`);
+	if (files.length > limit) {
+		throw new RegistryError("too_large", `The item has ${files.length} files; the limit is ${limit}.`);
 	}
 	return files.map(entry => {
 		const file = record(entry, "An entry of the item's files");

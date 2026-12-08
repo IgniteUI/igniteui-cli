@@ -3,9 +3,10 @@ import * as path from "path";
 import { Util } from "../util/Util";
 import { REGISTRY_ADD_FRAMEWORKS } from "./add";
 import { REGISTRY_TEMPLATE_FIELDS, REGISTRY_TEMPLATE_FILE } from "./cache";
-import { RegistryError, RegistryIndexItem, RegistryItem, RegistryItemFile, RegistrySource } from "./types";
+import { RegistryError, RegistryIndexItem, RegistryItem, RegistryItemFile, RegistryProjectItem, RegistrySource } from "./types";
 import {
-	isRegistryFilePath, isSafeRelativePath, isUtf8Text, parseRegistryId, REGISTRY_FILE_PATH_HINT, REGISTRY_LIMITS, validateItem
+	isProjectFilePath, isRegistryFilePath, isSafeRelativePath, isUtf8Text, parseRegistryId, PROJECT_FILE_PATH_HINT,
+	REGISTRY_FILE_PATH_HINT, REGISTRY_LIMITS, validateItem, validateProject
 } from "./validate";
 
 const FILES_FOLDER = "files";
@@ -21,7 +22,11 @@ export interface RegistryProblem {
 export interface RegistrySourceItem {
 	/** Folder of the template under the source folder, `/`-separated; empty when the source is the template */
 	folder: string;
-	item: RegistryItem;
+	item: RegistryItem | RegistryProjectItem;
+}
+
+export function isRegistryProject(item: RegistryItem | RegistryProjectItem): item is RegistryProjectItem {
+	return (item as RegistryProjectItem).type === "project";
 }
 
 export interface RegistryBuildOptions {
@@ -57,7 +62,7 @@ function listFiles(dir: string, relative = ""): string[] {
 		});
 }
 
-function readTemplateFolder(dir: string): RegistryItem {
+function readTemplateFolder(dir: string): RegistryItem | RegistryProjectItem {
 	const fail = (message: string): never => { throw new RegistryError("invalid_payload", message); };
 	let meta: { [key: string]: unknown };
 	try {
@@ -80,23 +85,27 @@ function readTemplateFolder(dir: string): RegistryItem {
 		fail(`Templates for ${meta.framework} cannot be added from a registry; the frameworks are ${REGISTRY_ADD_FRAMEWORKS.join(", ")}.`);
 	}
 
+	const project = meta.type === "project";
+	const limits = project ? REGISTRY_LIMITS.project : REGISTRY_LIMITS;
 	const filesDir = path.join(dir, FILES_FOLDER);
 	const paths = listFiles(filesDir);
-	if (paths.length > REGISTRY_LIMITS.files) {
-		throw new RegistryError("too_large", `The template has ${paths.length} files; the limit is ${REGISTRY_LIMITS.files}.`);
+	if (paths.length > limits.files) {
+		throw new RegistryError("too_large", `The template has ${paths.length} files; the limit is ${limits.files}.`);
 	}
 	const files: RegistryItemFile[] = [];
 	for (const filePath of paths) {
-		if (!isRegistryFilePath(filePath)) {
-			fail(`${FILES_FOLDER}/${filePath} is a path that is not allowed in a registry template. ${REGISTRY_FILE_PATH_HINT}`);
+		if (project ? !isProjectFilePath(filePath) : !isRegistryFilePath(filePath)) {
+			fail(project
+				? `${FILES_FOLDER}/${filePath} is a path that is not allowed in a project template. ${PROJECT_FILE_PATH_HINT}`
+				: `${FILES_FOLDER}/${filePath} is a path that is not allowed in a registry template. ${REGISTRY_FILE_PATH_HINT}`);
 		}
 		const full = path.join(filesDir, filePath);
-		if (fs.statSync(full).size > REGISTRY_LIMITS.fileBytes) {
-			throw new RegistryError("too_large", `${FILES_FOLDER}/${filePath} is larger than ${REGISTRY_LIMITS.fileBytes} bytes.`);
+		if (fs.statSync(full).size > limits.fileBytes) {
+			throw new RegistryError("too_large", `${FILES_FOLDER}/${filePath} is larger than ${limits.fileBytes} bytes.`);
 		}
 		files.push({ path: filePath, data: fs.readFileSync(full) });
 	}
-	return validateItem(meta, files, meta.id as string);
+	return project ? validateProject(meta, files, meta.id as string) : validateItem(meta, files, meta.id as string);
 }
 
 /** Reads every template folder (`template.json`, `files/`) under a folder with the checks `ig add` applies */
@@ -128,10 +137,10 @@ export function readRegistrySource(source: string): { items: RegistrySourceItem[
 	return { items, problems };
 }
 
-function indexEntry(item: RegistryItem, folder?: string): RegistryIndexItem & { type: string } {
+function indexEntry(item: RegistryItem | RegistryProjectItem, folder?: string): Omit<RegistryIndexItem, "type"> & { type: string } {
 	return {
 		id: item.id,
-		type: "template",
+		type: isRegistryProject(item) ? "project" : "template",
 		name: item.name,
 		description: item.description,
 		framework: item.framework,
@@ -143,11 +152,16 @@ function indexEntry(item: RegistryItem, folder?: string): RegistryIndexItem & { 
 }
 
 /** An item as one JSON document, the form an HTTPS registry serves */
-export function registryItemDocument(item: RegistryItem): { [key: string]: unknown } {
+export function registryItemDocument(item: RegistryItem | RegistryProjectItem): { [key: string]: unknown } {
 	const document: { [key: string]: unknown } = { type: "template" };
-	for (const field of REGISTRY_TEMPLATE_FIELDS) {
-		if (item[field] !== undefined) {
-			document[field] = item[field];
+	if (isRegistryProject(item)) {
+		const { files, requires, notes, placeholders, ...fields } = item;
+		Object.assign(document, fields, placeholders ? {} : { placeholders });
+	} else {
+		for (const field of REGISTRY_TEMPLATE_FIELDS) {
+			if (item[field] !== undefined) {
+				document[field] = item[field];
+			}
 		}
 	}
 	if (Object.keys(item.requires).length) {
@@ -228,7 +242,7 @@ export async function validateRegistry(registry: RegistrySource): Promise<{ item
 		}
 		seen.add(entry.id);
 		try {
-			const item = await registry.getItem(entry.id);
+			const item = entry.type === "project" ? await registry.getProject(entry.id) : await registry.getItem(entry.id);
 			for (const field of ["framework", "projectType"] as const) {
 				if (item[field] !== entry[field]) {
 					problems.push({ item: entry.id, message: `The index says ${field} "${entry[field]}", the item "${item[field]}".` });

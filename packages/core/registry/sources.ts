@@ -1,9 +1,12 @@
 import { Util } from "../util/Util";
 import { registryGet, registryGetJson as getJson } from "./http";
 import {
-	FetchLike, RegistryCredentials, RegistryError, RegistryIndex, RegistryItem, RegistryItemFile, RegistrySource
+	FetchLike, RegistryCredentials, RegistryError, RegistryIndex, RegistryItem, RegistryItemFile, RegistryProjectItem, RegistrySource
 } from "./types";
-import { decodeItemFiles, isRegistryFilePath, REGISTRY_LIMITS, validateIndex, validateItem } from "./validate";
+import {
+	checkItemType, decodeItemFiles, isProjectFilePath, isRegistryFilePath, REGISTRY_LIMITS, RegistryFileLimits, validateIndex,
+	validateItem, validateProject
+} from "./validate";
 
 const NAME_PLACEHOLDER = "{name}";
 const INDEX_NAME = "registry";
@@ -37,12 +40,19 @@ export class HttpRegistrySource implements RegistrySource {
 
 	public async getItem(id: string): Promise<RegistryItem> {
 		const raw = await this.get(id);
+		checkItemType(raw, "template", id);
 		return validateItem(raw, decodeItemFiles(raw), id);
 	}
 
-	private get(name: string): Promise<unknown> {
+	public async getProject(id: string): Promise<RegistryProjectItem> {
+		const raw = await this.get(id, REGISTRY_LIMITS.project.responseBytes);
+		checkItemType(raw, "project", id);
+		return validateProject(raw, decodeItemFiles(raw, REGISTRY_LIMITS.project.files), id);
+	}
+
+	private get(name: string, maxBytes?: number): Promise<unknown> {
 		return getJson(this.urlTemplate.split(NAME_PLACEHOLDER).join(encodeURIComponent(name)),
-			{ fetch: this.fetch, credentials: this.credentials });
+			{ fetch: this.fetch, credentials: this.credentials, maxBytes });
 	}
 }
 
@@ -84,7 +94,25 @@ export class GitHubRegistrySource implements RegistrySource {
 	}
 
 	public getItem(id: string): Promise<RegistryItem> {
-		return this.withFallback(() => this.readItem(id));
+		return this.withFallback(async () => {
+			const { meta, files, entry, commit } = await this.readFolder(id, "template", REGISTRY_LIMITS, isRegistryFilePath);
+			const item = validateItem(meta, files, id, entry.version ?? commit.slice(0, 12));
+			if (!Object.keys(item.requires).length && entry.requires) {
+				item.requires = entry.requires;
+			}
+			return item;
+		});
+	}
+
+	public getProject(id: string): Promise<RegistryProjectItem> {
+		return this.withFallback(async () => {
+			const { meta, files, entry, commit } = await this.readFolder(id, "project", REGISTRY_LIMITS.project, isProjectFilePath);
+			const item = validateProject(meta, files, id, entry.version ?? commit.slice(0, 12));
+			if (!Object.keys(item.requires).length && entry.requires) {
+				item.requires = entry.requires;
+			}
+			return item;
+		});
 	}
 
 	/** A token of the environment that GitHub rejects must not break a public registry */
@@ -121,23 +149,28 @@ export class GitHubRegistrySource implements RegistrySource {
 		return this.listing = { commit, blobs, index };
 	}
 
-	private async readItem(id: string): Promise<RegistryItem> {
+	/** The template.json and the files of an item's folder, read at one commit */
+	private async readFolder(
+		id: string, type: "template" | "project", limits: RegistryFileLimits, isAllowed: (filePath: unknown) => boolean
+	): Promise<{ meta: unknown, files: RegistryItemFile[], entry: RegistryIndex["items"][number], commit: string }> {
 		const { commit, blobs, index } = await this.list();
 		const entry = index.items.find(item => item.id === id);
 		if (!entry) {
 			throw new RegistryError("not_found", `${this.location} has no item "${id}".`);
 		}
+		// before any file is read: the index names the type as well
+		checkItemType({ type: entry.type }, type, id);
 		const folder = entry.path ?? id;
 		const prefix = `${folder}/${FILES_FOLDER}/`;
 		if (!blobs.some(x => x.path === `${folder}/${TEMPLATE_FILE}`)) {
 			throw new RegistryError("not_found", `${this.location} has no ${folder}/${TEMPLATE_FILE}.`);
 		}
 		const listed = blobs.filter(x => x.path.startsWith(prefix));
-		if (listed.length > REGISTRY_LIMITS.files) {
-			throw new RegistryError("too_large", `The item has ${listed.length} files; the limit is ${REGISTRY_LIMITS.files}.`);
+		if (listed.length > limits.files) {
+			throw new RegistryError("too_large", `The item has ${listed.length} files; the limit is ${limits.files}.`);
 		}
-		if (listed.reduce((sum, x) => sum + (x.size ?? 0), 0) > REGISTRY_LIMITS.itemBytes) {
-			throw new RegistryError("too_large", `The item's files are larger than ${REGISTRY_LIMITS.itemBytes} bytes in total.`);
+		if (listed.reduce((sum, x) => sum + (x.size ?? 0), 0) > limits.itemBytes) {
+			throw new RegistryError("too_large", `The item's files are larger than ${limits.itemBytes} bytes in total.`);
 		}
 
 		const meta = this.parse(await this.text(`${folder}/${TEMPLATE_FILE}`, commit), `${folder}/${TEMPLATE_FILE}`);
@@ -145,16 +178,13 @@ export class GitHubRegistrySource implements RegistrySource {
 		for (const blob of listed) {
 			const relative = blob.path.slice(prefix.length);
 			// checked before the request: the path becomes part of the URL
-			if (!isRegistryFilePath(relative)) {
+			if (!isAllowed(relative)) {
 				throw new RegistryError("invalid_payload", `The item has a file path that is not allowed: ${relative}`);
 			}
-			files.push({ path: relative, data: await this.blob(blob, commit) });
+			files.push({ path: relative, data: await this.blob(blob, commit, limits.fileBytes) });
 		}
-		const item = validateItem(meta, files, id, entry.version ?? commit.slice(0, 12));
-		if (!Object.keys(item.requires).length && entry.requires) {
-			item.requires = entry.requires;
-		}
-		return item;
+		checkItemType(meta, type, id);
+		return { meta, files, entry, commit };
 	}
 
 	private async tree(): Promise<{ sha?: unknown, truncated?: unknown, tree?: unknown }> {
@@ -191,15 +221,15 @@ export class GitHubRegistrySource implements RegistrySource {
 			{ fetch: this.fetch, maxBytes, accept: "*/*" });
 	}
 
-	private blob(entry: GitTreeEntry, commit: string): Promise<Buffer> {
+	private blob(entry: GitTreeEntry, commit: string, maxBytes: number): Promise<Buffer> {
 		if (!this.credentials) {
-			return this.file(entry.path, commit, REGISTRY_LIMITS.fileBytes);
+			return this.file(entry.path, commit, maxBytes);
 		}
 		if (typeof entry.sha !== "string" || !GIT_SHA_PATTERN.test(entry.sha)) {
 			throw new RegistryError("invalid_payload", `GitHub did not name the content of ${entry.path}.`);
 		}
 		return registryGet(`${GITHUB_API}/repos/${this.repo}/git/blobs/${entry.sha}`,
-			{ fetch: this.fetch, maxBytes: REGISTRY_LIMITS.fileBytes, accept: GITHUB_RAW_MEDIA, credentials: this.credentials });
+			{ fetch: this.fetch, maxBytes, accept: GITHUB_RAW_MEDIA, credentials: this.credentials });
 	}
 }
 
