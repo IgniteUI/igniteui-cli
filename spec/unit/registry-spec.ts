@@ -712,6 +712,12 @@ describe("Unit - Template registries", () => {
 				const error = await rejection(new GitHubRegistrySource("github:acme/ig-templates", "v2", fakeFetch({}).fetch).getItem("orders-grid"));
 				expect(error.code).toBe("not_found");
 				expect(error.message).toContain("GH_TOKEN");
+
+				const listing = await rejection(new GitHubRegistrySource("github:acme/ig-templates", "v2", fakeFetch({}).fetch).getIndex());
+				expect(listing.code).toBe("not_found");
+				expect(listing.message).toContain("registry.json was not found in https://github.com/acme/ig-templates at v2");
+				expect(listing.message).toContain("GH_TOKEN");
+				expect(listing.message).not.toContain("raw.githubusercontent.com");
 			});
 
 			describe("with a token", () => {

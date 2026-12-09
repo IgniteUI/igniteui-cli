@@ -90,7 +90,8 @@ export class GitHubRegistrySource implements RegistrySource {
 	}
 
 	public getIndex(): Promise<RegistryIndex> {
-		return this.withFallback(async () => validateIndex(this.parse(await this.text("registry.json", this.ref), "registry.json")));
+		return this.withFallback(async () => validateIndex(this.parse(
+			await this.reachable(() => this.text("registry.json", this.ref), "registry.json"), "registry.json")));
 	}
 
 	public getItem(id: string): Promise<RegistryItem> {
@@ -189,12 +190,20 @@ export class GitHubRegistrySource implements RegistrySource {
 
 	private async tree(): Promise<{ sha?: unknown, truncated?: unknown, tree?: unknown }> {
 		const url = `${GITHUB_API}/repos/${this.repo}/git/trees/${encodeURIComponent(this.ref)}?recursive=1`;
+		return this.reachable(async () =>
+			await getJson(url, { fetch: this.fetch, accept: "application/vnd.github+json", credentials: this.credentials }) as object);
+	}
+
+	/** The first request to a repository: without a token GitHub answers "not found" for a private one */
+	private async reachable<T>(read: () => Promise<T>, filePath?: string): Promise<T> {
 		try {
-			return await getJson(url, { fetch: this.fetch, accept: "application/vnd.github+json", credentials: this.credentials }) as object;
+			return await read();
 		} catch (error) {
 			if (error instanceof RegistryError && error.code === "not_found" && !this.credentials) {
-				throw new RegistryError("not_found", `${this.location} was not found. ` +
+				const hinted = new RegistryError("not_found", (filePath ? `${filePath} was not found in ${this.location}. ` : `${this.location} was not found. `) +
 					`If the repository is private, set GH_TOKEN or add the registry with --global --header.`);
+				hinted.status = error.status;
+				throw hinted;
 			}
 			throw error;
 		}
