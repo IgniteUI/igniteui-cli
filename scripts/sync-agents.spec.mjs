@@ -33,10 +33,45 @@ describe("parseSkill", () => {
 		assert.throws(() => parseSkill(SKILL, "other-skill"), /must match the folder name/);
 	});
 
-	test("rejects a description that spans several lines", () => {
-		const text = SKILL.replace(/description: .*/, "description: >\n  Runs demo work.");
+	for (const [form, description] of [
+		["a folded block scalar", "description: >\n  Runs demo work."],
+		["a literal block scalar", "description: |-\n  Runs demo work."],
+		["a double-quoted continuation", "description: \"Runs demo\n  work.\""],
+		["a single-quoted continuation", "description: 'Runs demo\n  work.'"],
+		["an unindented quoted continuation", "description: \"Runs demo\nwork.\""],
+		["a quoted continuation that looks like a comment", "description: \"Runs demo\n  # work.\""],
+		["a plain continuation", "description: Runs demo\n  work."],
+		["a plain continuation after a blank line", "description: Runs demo\n\n  work."]
+	]) {
+		test(`rejects a description written as ${form}`, () => {
+			assert.throws(() => parseSkill(SKILL.replace(/description: .*/, description), "demo-skill"), /"description" on a single line/);
+		});
+	}
 
-		assert.throws(() => parseSkill(text, "demo-skill"), /single line/);
+	test("rejects a name that continues on the next line", () => {
+		assert.throws(() => parseSkill(SKILL.replace("name: demo-skill", "name: demo-skill\n  more"), "demo-skill"), /"name" on a single line/);
+	});
+
+	for (const description of [
+		"description: Runs demo work.",
+		"description: \"Runs \\\"demo\\\" work.\"",
+		"description: 'Runs ''demo'' work.'",
+		"description: \"Runs demo work.\" # a comment"
+	]) {
+		test(`keeps a single-line description: ${description}`, () => {
+			assert.equal(parseSkill(SKILL.replace(/description: .*/, description), "demo-skill").fields[1], description);
+		});
+	}
+
+	test("ignores comment lines, blank lines and multiline values of other keys", () => {
+		const text = SKILL
+			.replace("name: demo-skill", "# Shared skill\nname: demo-skill\n\n  # indented comment")
+			.replace("license: MIT", "metadata:\n  tags:\n    - demo\nnotes: >\n  Long\n  notes.\nlicense: MIT");
+
+		assert.deepEqual(parseSkill(text, "demo-skill").fields, [
+			"name: demo-skill",
+			"description: \"Runs demo work. WHEN TO USE: demos. WHEN NOT TO USE: anything else.\""
+		]);
 	});
 
 	test("rejects a file without frontmatter or without a description", () => {

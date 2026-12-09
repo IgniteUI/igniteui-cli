@@ -38,7 +38,10 @@ export function parseSkill(text, folder) {
 			throw new Error(`${where}: "${key}" is required.`);
 		}
 
-		if (/^[>|]/.test(value)) {
+		const unclosed = /^["']/.test(value) && !/^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')(\s+#.*)?$/.test(value);
+		const next = lines.slice(lines.indexOf(line, 1) + 1, end).find((candidate) => /^\s*[^\s#]/.test(candidate));
+
+		if (/^[>|]/.test(value) || unclosed || /^\s/.test(next ?? "")) {
 			throw new Error(`${where}: write "${key}" on a single line.`);
 		}
 
