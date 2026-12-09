@@ -1162,7 +1162,7 @@ describe("Unit - ai-config command", () => {
 				".codex/instructions.md was left as it is: if it holds only those instructions, delete it.");
 		});
 
-		it("logs per-file Updated messages for changed instruction files", () => {
+		it("keeps an instruction file with other content and logs a note instead of a summary", () => {
 			const destFile = ".claude/CLAUDE.md";
 			const mockFs: IFileSystem = {
 				fileExists: jasmine.createSpy("fileExists").and.callFake((p: string) =>
@@ -1187,8 +1187,42 @@ describe("Unit - ai-config command", () => {
 
 			configureInstructions(["claude"], "angular");
 
-			expect(Util.log).toHaveBeenCalledWith("  Updated .claude/CLAUDE.md");
-			expect(Util.log).toHaveBeenCalledWith(jasmine.stringContaining("1 instruction file(s) created or updated"));
+			expect(mockFs.writeFile).not.toHaveBeenCalled();
+			expect(Util.log).toHaveBeenCalledWith(jasmine.stringContaining(".claude/CLAUDE.md already exists and differs"));
+			const logCalls = (Util.log as jasmine.Spy).calls.allArgs().map(a => a[0] as string);
+			expect(logCalls.some(m => m.includes("Updated") || m.includes("created or updated") || m.includes("up-to-date"))).toBe(false);
+		});
+
+		it("does not log up-to-date when one instruction file is current and another is kept", () => {
+			const files: { [p: string]: string } = {
+				"AGENTS.md": "# Instructions",
+				".claude/CLAUDE.md": "# Our team's own rules"
+			};
+			const mockFs: IFileSystem = {
+				fileExists: jasmine.createSpy("fileExists").and.callFake((p: string) => p in files),
+				readFile: jasmine.createSpy("readFile").and.callFake((p: string) => files[p]),
+				writeFile: jasmine.createSpy("writeFile"),
+				directoryExists: jasmine.createSpy("directoryExists"),
+				glob: jasmine.createSpy("glob").and.returnValue([])
+			};
+			App.container.set(FS_TOKEN, mockFs);
+
+			spyOn(FsFileSystem.prototype, "readFile").and.returnValue("# Instructions");
+
+			App.container.set(TEMPLATE_MANAGER, jasmine.createSpyObj("TemplateManager", {
+				getFrameworkById: {
+					projectLibraries: [{
+						getProject: (id: string) => id === "ai-config" ? { templatePaths: ["/fake/files"] } : null
+					}]
+				}
+			}));
+
+			configureInstructions(["generic", "claude"], "angular");
+
+			expect(mockFs.writeFile).not.toHaveBeenCalled();
+			expect(Util.log).toHaveBeenCalledWith(jasmine.stringContaining(".claude/CLAUDE.md already exists and differs"));
+			const logCalls = (Util.log as jasmine.Spy).calls.allArgs().map(a => a[0] as string);
+			expect(logCalls.some(m => m.includes("up-to-date"))).toBe(false);
 		});
 
 		it("logs up-to-date when all instruction files are current", () => {

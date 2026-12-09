@@ -185,6 +185,8 @@ Some agents read more than one of these folders: GitHub Copilot reads `.agents/s
 
 `--agents` also accepts `cursor`, `codex`, `windsurf` and `junie`, kept for compatibility. They write `.agents/skills` and `AGENTS.md`, like `generic`.
 
+An instruction file that already exists with other content, such as an `AGENTS.md` or `GEMINI.md` you wrote or an agent's init command generated, is left as it is, and `ig ai-config` prints a note. To get the Ignite UI instructions, rename the file, run `ig ai-config` again and move what you want to keep into the new file. This also applies to a file an earlier version wrote, once the bundled instructions change.
+
 Earlier versions wrote the skills to `.cursor/skills`, `.codex/skills`, `.windsurf/skills`, `.gemini/skills` or `.junie/skills`, and the instructions to `.cursor/rules/cursor.mdc`, `.codex/instructions.md`, `.windsurf/rules/guidelines.md`, `.gemini/GEMINI.md` or `.junie/guidelines.md`. `ig ai-config` leaves those as they are and, while they hold Ignite UI skills or instructions next to their replacement, prints a note on each run so you can delete the old copies. `ig doctor` warns when an agent has them only in the old location.
 
 You can also pass options directly:

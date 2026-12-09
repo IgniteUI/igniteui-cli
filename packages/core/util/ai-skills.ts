@@ -134,7 +134,8 @@ export function getInstructionFilePaths(targets: readonly AIAgentTarget[]): stri
 	return uniqueLocations(targets, "instructionFile");
 }
 
-export type AIFileAction = "created" | "updated" | "skipped";
+/** `kept`: an instruction file that differs from the Ignite UI instructions, left as it is because it may be the user's own */
+export type AIFileAction = "created" | "updated" | "skipped" | "kept";
 
 export interface AIFileActionDetail {
 	path: string;
@@ -155,7 +156,7 @@ export interface AISkillsCopyResult {
 	untracked?: string[];
 	/** Skipped files that belong to a skill folder, as opposed to files next to the skill folders */
 	skippedInSkills?: number;
-	/** Notes on copies that earlier CLI versions wrote elsewhere and that were left as they are */
+	/** Notes on files that were left as they are: copies earlier CLI versions wrote elsewhere, and instruction files that differ from ours */
 	notes?: string[];
 }
 
@@ -415,7 +416,8 @@ function resolveAgentsContent(framework: string): string | null {
 
 /**
  * Copies the AGENTS.md content into agent-specific instruction files for
- * each of the given agents.
+ * each of the given agents. An existing file with other content is kept and noted, not replaced:
+ * root files such as AGENTS.md and GEMINI.md are often written by hand or by an agent's own init command.
  * @param agents – list of AI agent targets to create instruction files for
  */
 export function copyAgentInstructionFiles(agents: AIAgentTarget[], framework: string): AISkillsCopyResult {
@@ -437,8 +439,10 @@ export function copyAgentInstructionFiles(agents: AIAgentTarget[], framework: st
 				result.skipped++;
 				result.details.push({ path: dest, action: "skipped" });
 			} else {
-				destFs.writeFile(dest, content);
-				result.details.push({ path: dest, action: "updated" });
+				result.details.push({ path: dest, action: "kept" });
+				result.notes!.push(`${dest} already exists and differs from the Ignite UI instructions, so it was left as it is. ` +
+					`To get them, rename ${dest}, run the AI configuration again and move what you want to keep into the new file.`);
+				continue;
 			}
 		} catch {
 			result.failed++;

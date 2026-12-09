@@ -60,7 +60,8 @@ function logFileActions(result: AISkillsCopyResult): void {
 }
 
 function logResultSummary(result: AISkillsCopyResult, label: string): void {
-	const written = result.details.filter(d => d.action !== "skipped").length;
+	const written = result.details.filter(d => d.action === "created" || d.action === "updated").length;
+	const kept = result.details.filter(d => d.action === "kept").length;
 	const managed = result.managedExternally?.length ?? 0;
 	if (result.failed > 0) {
 		Util.warn(`Failed to write ${result.failed} ${label} file(s) out of ${result.found}.`, "yellow");
@@ -68,7 +69,8 @@ function logResultSummary(result: AISkillsCopyResult, label: string): void {
 		Util.log(Util.greenCheck() + ` ${written} ${label} file(s) created or updated.`);
 	} else if (managed > 0 && !result.skippedInSkills) {
 		Util.log(Util.greenCheck() + ` ${label} file(s) are managed by gh skill. Nothing to write.`);
-	} else if (result.found > 0) {
+	} else if (result.found > 0 && !kept) {
+		// a kept file has its own note, and with one the files are not all up-to-date
 		Util.log(Util.greenCheck() + ` ${label} file(s) already up-to-date.`);
 	}
 }

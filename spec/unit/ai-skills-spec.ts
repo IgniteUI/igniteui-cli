@@ -1427,35 +1427,36 @@ describe("Unit - copyAgentInstructionFiles", () => {
 		expect(result.details).toEqual([]);
 	});
 
-	it("should return updated details when overwriting an instruction file with new content", () => {
-		const oldContent = "# Old instructions";
-		const newContent = "# Updated instructions";
-		const FAKE_FILES_DIR = "/fake/template/files";
-		const claudeDest = ".claude/CLAUDE.md";
-
+	it("should keep and note an instruction file with other content instead of replacing it", () => {
+		const files: { [p: string]: string } = {
+			"GEMINI.md": "# Project notes from gemini /init",
+			".gemini/GEMINI.md": "Use Ignite UI for React."
+		};
 		spySrcFs({
-			readFile: spyOn(FsFileSystem.prototype, "readFile").and.returnValue(newContent)
+			readFile: spyOn(FsFileSystem.prototype, "readFile").and.returnValue("# Instructions")
 		});
-
 		const destFs = makeDestFs({
-			fileExists: jasmine.createSpy("destFs.fileExists").and.callFake((p: string) =>
-				p === claudeDest
-			),
-			readFile: jasmine.createSpy("destFs.readFile").and.callFake((p: string) => {
-				if (p === claudeDest) return oldContent;
-				return "";
-			})
+			fileExists: jasmine.createSpy("destFs.fileExists").and.callFake((p: string) => p in files),
+			readFile: jasmine.createSpy("destFs.readFile").and.callFake((p: string) => files[p])
 		});
 		App.container.set(FS_TOKEN, destFs);
-		mockTemplateManager([FAKE_FILES_DIR]);
+		mockTemplateManager(["/fake/template/files"]);
 
-		const result = copyAgentInstructionFiles(["claude"], "angular");
+		const result = copyAgentInstructionFiles(["generic", "gemini"], "angular");
 
-		expect(destFs.writeFile).toHaveBeenCalledWith(claudeDest, newContent);
-		expect(result.found).toBe(1);
+		expect(destFs.writeFile).toHaveBeenCalledOnceWith("AGENTS.md", "# Instructions");
+		expect(result.found).toBe(2);
 		expect(result.skipped).toBe(0);
 		expect(result.failed).toBe(0);
-		expect(result.details).toEqual([{ path: claudeDest, action: "updated" }]);
+		expect(result.details).toEqual([
+			{ path: "AGENTS.md", action: "created" },
+			{ path: "GEMINI.md", action: "kept" }
+		]);
+		// GEMINI.md doesn't hold the instructions, so .gemini/GEMINI.md isn't noted as a leftover
+		expect(result.notes).toEqual([
+			"GEMINI.md already exists and differs from the Ignite UI instructions, so it was left as it is. " +
+				"To get them, rename GEMINI.md, run the AI configuration again and move what you want to keep into the new file."
+		]);
 	});
 
 	it("should increment failed and not add to details when writeFile throws", () => {
