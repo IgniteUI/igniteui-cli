@@ -4,6 +4,8 @@ import { REGISTRY_LIMITS } from "./validate";
 
 const MAX_REDIRECTS = 5;
 const TIMEOUT_MS = 20000;
+/** For the body alone: a project template can be tens of megabytes */
+const BODY_TIMEOUT_MS = 120000;
 
 export interface RegistryRequestOptions {
 	fetch?: FetchLike;
@@ -153,13 +155,22 @@ async function get(target: string, options: RegistryRequestOptions): Promise<Buf
 			error.status = status;
 			return error;
 		};
+		const reason = (error: unknown) => Object.values(credentials?.headers ?? {}).filter(x => x)
+			.reduce((text, secret) => text.split(secret).join("***"), String((error as Error)?.message ?? error));
+		const controller = new AbortController();
+		const expire = (after: number) => {
+			const timer = setTimeout(() => controller.abort(new Error(`no answer in ${after / 1000} seconds`)), after);
+			timer.unref();
+			return timer;
+		};
+		const answerTimer = expire(TIMEOUT_MS);
 		let response: Response;
 		try {
-			response = await request(url.href, { redirect: "manual", headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+			response = await request(url.href, { redirect: "manual", headers, signal: controller.signal });
 		} catch (error) {
-			const reason = Object.values(credentials?.headers ?? {}).filter(x => x)
-				.reduce((text, secret) => text.split(secret).join("***"), String((error as Error).message));
-			throw new RegistryError("network", `Could not reach ${url.host}: ${reason}.${proxyHint()}`);
+			throw new RegistryError("network", `Could not reach ${url.host}: ${reason(error)}.${proxyHint()}`);
+		} finally {
+			clearTimeout(answerTimer);
 		}
 		if (response.status >= 300 && response.status < 400) {
 			const location = response.headers.get("location");
@@ -184,7 +195,17 @@ async function get(target: string, options: RegistryRequestOptions): Promise<Buf
 				: " (GitHub limits requests without a login; try again later)";
 			throw failed("network", response.status, `${url.host} answered ${response.status} for ${url.pathname}${note}`);
 		}
-		return readBody(response, maxBytes, url);
+		const bodyTimer = expire(BODY_TIMEOUT_MS);
+		try {
+			return await readBody(response, maxBytes, url);
+		} catch (error) {
+			if (error instanceof RegistryError) {
+				throw error;
+			}
+			throw new RegistryError("network", `The answer of ${url.host} was cut off: ${reason(error)}.${proxyHint()}`);
+		} finally {
+			clearTimeout(bodyTimer);
+		}
 	}
 	throw new RegistryError("network", `Too many redirects from ${httpsUrl(target).host}.`);
 }

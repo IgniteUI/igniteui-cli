@@ -25,7 +25,7 @@ export type RegistryFileLimits = Pick<typeof REGISTRY_LIMITS, "files" | "fileByt
 const NAMESPACE_PATTERN = /^@[a-z0-9][a-z0-9-]{0,63}$/;
 const ITEM_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,99}$/;
 const VERSION_PATTERN = /^[A-Za-z0-9][\w.+-]{0,63}$/;
-const TOKEN_PATTERN = /^[\w.@\/ -]{1,100}$/;
+export const REGISTRY_TOKEN_PATTERN = /^[\w.@\/ -]{1,100}$/;
 // a name with an optional version or range of the characters `Util.sanitizeShellArg` keeps
 const PACKAGE_PATTERN = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(@[\w.^~-]+)?$/;
 const PACKAGE_NAME_PATTERN = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
@@ -149,7 +149,7 @@ function text(value: unknown, field: string, required = false): string {
 }
 
 function token(value: unknown, field: string): string {
-	if (typeof value !== "string" || !TOKEN_PATTERN.test(value)) {
+	if (typeof value !== "string" || !REGISTRY_TOKEN_PATTERN.test(value)) {
 		invalid(`"${field}" has a value that is not allowed.`);
 	}
 	return value;

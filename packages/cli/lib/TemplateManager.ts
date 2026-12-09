@@ -1,6 +1,6 @@
 import { IgniteUIForAngularTemplate } from "@igniteui/angular-templates";
 import {
-	BaseProjectLibrary, BaseTemplateManager, loadRegistryTemplateFolder, ProjectLibrary, Template, Util
+	BaseProjectLibrary, BaseTemplateManager, loadRegistryTemplateFolder, ProjectLibrary, REGISTRY_TOKEN_PATTERN, Template, Util
 } from "@igniteui/cli-core";
 import * as path from "path";
 import { IgniteUIForWebComponentsTemplate } from "./templates/IgniteUIForWebComponentsTemplate";
@@ -28,7 +28,7 @@ export class TemplateManager extends BaseTemplateManager {
 		if (frameworkId !== CUSTOM_FRAMEWORK) {
 			return super.getProjectLibrary(frameworkId, projectType);
 		}
-		if (typeof projectType !== "string" || !/^[\w.@\/ -]{1,100}$/.test(projectType)) {
+		if (typeof projectType !== "string" || !REGISTRY_TOKEN_PATTERN.test(projectType)) {
 			return null;
 		}
 		this.customLibraries ??= new Map();

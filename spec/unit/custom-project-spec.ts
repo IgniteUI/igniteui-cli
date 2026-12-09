@@ -108,6 +108,23 @@ describe("Unit - commands in a project of the custom framework", () => {
 		expect(fs.readdirSync(tempRoot)).toEqual([]);
 	});
 
+	it("list leaves the project templates of a registry out", async () => {
+		config.registries = { "@acme": "https://templates.example/r/{name}.json" };
+		spyOn(ProjectConfig, "localConfig").and.callFake(() => config);
+		spyOn(ProjectConfig, "globalConfig").and.returnValue({} as Config);
+		const entry = { framework: "custom", projectType: config.project.projectType, version: "1.0.0" };
+		spyOn(globalThis, "fetch").and.callFake(async () => new Response(JSON.stringify({
+			items: [{ ...entry, id: "starter", type: "project" }, { ...entry, id: "data-table" }]
+		})));
+
+		await listCmd.handler({ _: ["list"], $0: "list" });
+
+		const output = (Util.log as jasmine.Spy).calls.allArgs().join("\n");
+		expect(output).toContain("@acme/data-table");
+		expect(output).not.toContain("starter");
+		expect(output).not.toContain("Project templates");
+	});
+
 	it("list and add without arguments point to registries when none is configured", async () => {
 		spyOn(ProjectConfig, "localConfig").and.callFake(() => config);
 		spyOn(ProjectConfig, "globalConfig").and.returnValue({} as Config);

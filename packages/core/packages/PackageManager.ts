@@ -190,7 +190,7 @@ export class PackageManager {
 		if (packageJSON.dependencies[packName] || this.installQueue.find(x => x.packageName === packName)) {
 			return;
 		}
-		packageJSON.dependencies[packName] = version;
+		packageJSON.dependencies[packName] = version || "*";
 		this.fs.writeFile(this.jsonPath, Util.formatPackageJson(packageJSON));
 		// B.P. Temporarily (hopefully) skip creating install child processes for new projects
 		// since npm have removed the ability to add a single package and now `npm i <pkg>`

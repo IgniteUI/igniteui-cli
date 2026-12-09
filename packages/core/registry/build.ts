@@ -248,6 +248,9 @@ export async function validateRegistry(registry: RegistrySource): Promise<{ item
 					problems.push({ item: entry.id, message: `The index says ${field} "${entry[field]}", the item "${item[field]}".` });
 				}
 			}
+			if (entry.version !== undefined && item.version !== entry.version) {
+				problems.push({ item: entry.id, message: `The index says version "${entry.version}", the item "${item.version}".` });
+			}
 			if (!REGISTRY_ADD_FRAMEWORKS.includes(item.framework)) {
 				problems.push({ item: entry.id, message: `Templates for ${item.framework} cannot be added from a registry.` });
 			}

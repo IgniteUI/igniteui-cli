@@ -720,6 +720,21 @@ describe("Unit - Template registries", () => {
 				expect(listing.message).not.toContain("raw.githubusercontent.com");
 			});
 
+			it("reports an answer that is cut off as a network problem", async () => {
+				const address = "https://templates.example/r/a.json";
+				const cut = () => new Response(new ReadableStream({
+					start(controller) {
+						controller.enqueue(new TextEncoder().encode("{"));
+						controller.error(new TypeError("terminated"));
+					}
+				}));
+				const error = await rejection(registryGet(address, { fetch: fakeFetch({ [address]: cut }).fetch }));
+
+				expect(error instanceof RegistryError).toBeTrue();
+				expect(error.code).toBe("network");
+				expect(error.message).toContain("The answer of templates.example was cut off: terminated");
+			});
+
 			describe("with a token", () => {
 				const token = "Bearer gh-s3cret-token";
 				const credentials = { origin: "https://api.github.com", headers: { Authorization: token } };
@@ -786,26 +801,20 @@ describe("Unit - Template registries", () => {
 		beforeEach(() => root = fs.mkdtempSync(path.join(os.tmpdir(), "ig-registry-spec-")));
 		afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-		it("writes the item as a template folder and replaces an earlier copy", () => {
+		it("writes the template.json of the item, none of its files, and replaces an earlier copy", () => {
 			const item = validateItem(meta(), [file("src/app/__path__/a.tsx", "A"), file("src/assets/b.txt", "B")], "orders-grid");
 			const dir = writeRegistryItemToCache("@acme", item, root);
 
 			expect(dir).toBe(path.join(root, "@acme", "orders-grid", "1.2.0"));
-			expect(fs.readFileSync(path.join(dir, "files/src/app/__path__/a.tsx"), "utf8")).toBe("A");
+			expect(fs.readdirSync(dir)).toEqual(["template.json"]);
 			const template = JSON.parse(fs.readFileSync(path.join(dir, "template.json"), "utf8"));
 			expect(template.id).toBe("orders-grid");
 			expect(template.files).toBeUndefined();
 
-			const next = validateItem(meta(), [file("src/app/__path__/c.tsx", "C")], "orders-grid");
-			writeRegistryItemToCache("@acme", next, root);
-			expect(fs.existsSync(path.join(dir, "files/src/app/__path__/a.tsx"))).toBeFalse();
-			expect(fs.existsSync(path.join(dir, "files/src/app/__path__/c.tsx"))).toBeTrue();
-		});
-
-		it("refuses a file that would land outside the item folder", () => {
-			const item = { ...validateItem(meta(), [file("a.ts")], "orders-grid"), files: [file("../../escape.ts")] };
-			expect(code(() => writeRegistryItemToCache("@acme", item, root))).toBe("invalid_payload");
-			expect(fs.existsSync(path.join(root, "@acme", "orders-grid", "escape.ts"))).toBeFalse();
+			fs.writeFileSync(path.join(dir, "left-over.txt"), "x");
+			writeRegistryItemToCache("@acme", { ...item, name: "Renamed" }, root);
+			expect(fs.readdirSync(dir)).toEqual(["template.json"]);
+			expect(JSON.parse(fs.readFileSync(path.join(dir, "template.json"), "utf8")).name).toBe("Renamed");
 		});
 	});
 });

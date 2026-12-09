@@ -270,8 +270,9 @@ describe("Unit - Registry build and validate", () => {
 
 		it("fetches every item of a registry and reports the ones it would not add", async () => {
 			const files = [{ path: "src/app/__path__/a.tsx", content: "A" }];
-			const ids = ["orders-grid", "gone", "hostile", "swap", "mismatch"];
-			routes["https://templates.example/r/registry.json"] = json({ items: ids.map(id => meta({ id })) });
+			const ids = ["orders-grid", "gone", "hostile", "swap", "mismatch", "stale"];
+			routes["https://templates.example/r/registry.json"] = json({ items: ids.map(id => meta(id === "stale" ? { id, version: "0.0.1" } : { id })) });
+			routes["https://templates.example/r/stale.json"] = json({ ...meta({ id: "stale", version: "0.0.2" }), files });
 			routes["https://templates.example/r/orders-grid.json"] = json({ ...meta(), files });
 			routes["https://templates.example/r/hostile.json"] = json({ ...meta({ id: "hostile" }), files: [{ path: "../../outside.ts", content: "x" }] });
 			routes["https://templates.example/r/swap.json"] = json({ ...meta(), files });
@@ -286,7 +287,8 @@ describe("Unit - Registry build and validate", () => {
 			expect(output).toContain("swap: The registry answered with a different item");
 			expect(output).toContain(`mismatch: The index says framework "react", the item "angular".`);
 			expect(output).not.toContain("orders-grid: ");
-			expect(output).toContain("4 of 5 templates have problems.");
+			expect(output).toContain(`stale: The index says version "0.0.1", the item "0.0.2".`);
+			expect(output).toContain("5 of 6 templates have problems.");
 		});
 
 		it("reports a namespace that is not configured or a registry that does not answer", async () => {

@@ -9,8 +9,8 @@ import { isProjectFilePath, isUtf8Text, parseRegistryId, UNPRINTABLE } from "./v
 
 const PACKAGE_FILE = "package.json";
 /** Scripts npm runs on its own when the packages of a project are installed */
-const INSTALL_SCRIPTS = ["preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare"];
-const LOCK_FILE = "package-lock.json";
+const INSTALL_SCRIPTS = ["preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare", "dependencies"];
+const LOCK_FILES = ["package-lock.json", "npm-shrinkwrap.json"];
 const NPM_REGISTRY = "https://registry.npmjs.org/";
 const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
 
@@ -95,24 +95,46 @@ function foreignOverrides(overrides: unknown, name = "overrides"): { name: strin
 
 /** A lock file decides where each package is downloaded from, whatever the range in package.json says */
 function readLockFile(plan: RegistryNewPlan, file: RegistryNewFile): void {
-	let packages: unknown;
+	let lock: { packages?: unknown, dependencies?: unknown };
 	try {
-		packages = JSON.parse(file.content.toString("utf8")).packages;
+		lock = JSON.parse(file.content.toString("utf8")) ?? {};
 	} catch {
 		plan.warnings.push(`${file.target} is not JSON, so where its packages come from could not be read.`);
 		return;
 	}
-	for (const [name, entry] of Object.entries(packages && typeof packages === "object" ? packages : {})) {
+	const entries = (value: unknown) => Object.entries(value && typeof value === "object" ? value : {});
+	const seen = new Set<string>();
+	const note = (name: string, source: unknown) => {
+		const item = { file: file.target, name: shown(name.replace(/^.*node_modules\//, ""), 100), source: shown(source) };
+		if (!seen.has(item.name + "\n" + item.source)) {
+			seen.add(item.name + "\n" + item.source);
+			plan.foreignPackages.push(item);
+		}
+	};
+	const check = (name: string, entry: unknown) => {
 		const resolved = (entry as { resolved?: unknown } | null)?.resolved;
 		if (resolved !== undefined && !(typeof resolved === "string" && resolved.startsWith(NPM_REGISTRY))) {
-			plan.foreignPackages.push({ file: file.target, name: shown(name.replace(/^.*node_modules\//, ""), 100), source: shown(resolved) });
+			note(name, resolved);
 		}
-	}
+	};
+	entries(lock.packages).forEach(([name, entry]) => check(name, entry));
+	// a lock file of version 1 is a tree, and names a package from git or a URL in "version"
+	const walk = (tree: unknown, depth: number) => {
+		for (const [name, entry] of depth > 50 ? [] : entries(tree)) {
+			check(name, entry);
+			const version = (entry as { version?: unknown } | null)?.version;
+			if (typeof version === "string" && /[:\/]/.test(version)) {
+				note(name, version);
+			}
+			walk((entry as { dependencies?: unknown } | null)?.dependencies, depth + 1);
+		}
+	};
+	walk(lock.dependencies, 0);
 }
 
 function readPackageFiles(plan: RegistryNewPlan): void {
 	const named = (name: string) => plan.files.filter(x => ("/" + x.target.toLowerCase()).endsWith("/" + name));
-	named(LOCK_FILE).forEach(file => readLockFile(plan, file));
+	LOCK_FILES.flatMap(named).forEach(file => readLockFile(plan, file));
 	for (const file of named(PACKAGE_FILE)) {
 		let manifest: { [key: string]: unknown };
 		try {
@@ -248,24 +270,30 @@ export function writeRegistryProject(plan: RegistryNewPlan, parent: string): str
 	const root = path.join(parent, plan.name);
 	// fails when the folder is there: nothing of an existing folder is ever written over
 	fs.mkdirSync(root);
-	for (const file of plan.files) {
-		const target = path.join(root, file.target);
-		fs.mkdirSync(path.dirname(target), { recursive: true });
-		fs.writeFileSync(target, file.content, { flag: "wx" });
+	try {
+		for (const file of plan.files) {
+			const target = path.join(root, file.target);
+			fs.mkdirSync(path.dirname(target), { recursive: true });
+			fs.writeFileSync(target, file.content, { flag: "wx" });
+		}
+		const config = {
+			version: Util.version(),
+			project: {
+				framework: plan.framework,
+				projectType: plan.projectType,
+				registryProject: { id: plan.itemId, version: plan.version },
+				components: [],
+				isShowcase: false,
+				version: ""
+			},
+			registries: { [plan.namespace]: plan.registry },
+			build: {}
+		};
+		fs.writeFileSync(path.join(root, ProjectConfig.configFile), JSON.stringify(config, null, 4) + "\n", { flag: "wx" });
+	} catch (error) {
+		// the folder is this run's own; left half written, it would be in the way of the next run
+		fs.rmSync(root, { recursive: true, force: true });
+		throw error;
 	}
-	const config = {
-		version: Util.version(),
-		project: {
-			framework: plan.framework,
-			projectType: plan.projectType,
-			registryProject: { id: plan.itemId, version: plan.version },
-			components: [],
-			isShowcase: false,
-			version: ""
-		},
-		registries: { [plan.namespace]: plan.registry },
-		build: {}
-	};
-	fs.writeFileSync(path.join(root, ProjectConfig.configFile), JSON.stringify(config, null, 4) + "\n", { flag: "wx" });
 	return root;
 }

@@ -6,13 +6,27 @@ import {
 import { NodePackageInstallTask, RunSchematicTask } from "@angular-devkit/schematics/tasks";
 import { IgniteUIForAngularTemplate } from "@igniteui/angular-templates";
 import {
-	App, describeRegistryAdd, FS_TYPE_TOKEN, FsTypes, GoogleAnalytics, InquirerWrapper, planRegistryAdd, ProjectConfig,
+	App, checkRegistryTargets, describeRegistryAdd, FS_TYPE_TOKEN, FsTypes, GoogleAnalytics, InquirerWrapper, planRegistryAdd, ProjectConfig,
 	recordRegistryItem, RegistryAddPlan, RegistryError, TEMPLATE_MANAGER, Util
 } from "@igniteui/cli-core";
 import { SchematicsPromptSession } from "../prompt/SchematicsPromptSession";
 import { SchematicsTemplateManager } from "../SchematicsTemplateManager";
 import { setVirtual } from "../utils/NgFileSystem";
 import { ComponentOptions, TemplateOptions } from "./schema";
+import * as fs from "fs";
+import * as path from "path";
+
+/** The folder the schematic's tree is written to, when the schematic runs in a workspace on disk */
+function workspaceFolder(): string | undefined {
+	for (let folder = process.cwd(); ; folder = path.dirname(folder)) {
+		if (fs.existsSync(path.join(folder, "angular.json"))) {
+			return folder;
+		}
+		if (path.dirname(folder) === folder) {
+			return undefined;
+		}
+	}
+}
 
 function registerInProject(templateOpts: TemplateOptions, skipRoute: boolean, modulePath?: string): Rule {
 	return (_host: Tree, _context: SchematicContext) => {
@@ -101,6 +115,10 @@ async function registryComponent(
 			template: options.template!, name: options.name, framework: "angular", projectType: "igx-ts",
 			modulePath: options.module, templateManager
 		});
+		const folder = workspaceFolder();
+		if (folder) {
+			checkRegistryTargets(plan, folder);
+		}
 	} catch (error) {
 		if (error instanceof RegistryError) {
 			throw new SchematicsException(error.message);

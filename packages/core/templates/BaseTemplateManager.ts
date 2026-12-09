@@ -83,7 +83,12 @@ export abstract class BaseTemplateManager {
 	}
 
 	public updateProjectConfiguration(template: Template) {
-		const config = ProjectConfig.getConfig();
+		// the project's own file: the merged config would copy global values into it, a registry's headers among them
+		const config = ProjectConfig.localConfig();
+		if (!config.project) {
+			return;
+		}
+		config.project.components ??= [];
 
 		// add each separately to avoid duplicates:
 		for (const element of template.dependencies) {

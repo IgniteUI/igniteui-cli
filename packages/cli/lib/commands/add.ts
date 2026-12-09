@@ -19,7 +19,7 @@ function failRegistryAdd(message: string): void {
 
 /**
  * Adds a template from a configured registry (`@namespace/id`). The item is validated, written to a cache
- * folder outside the project and shown to the user, and only then goes through `addTemplate`.
+ * folder outside the project and shown to the user, and only then are the files of that plan written.
  */
 async function addFromRegistry(
 	argv: ArgumentsCamelCase<PositionalArgs>, config: Config, templateManager: BaseTemplateManager

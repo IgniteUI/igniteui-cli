@@ -375,6 +375,7 @@ describe("Unit - Package Manager", () => {
 		const execSpy = spyOn(child_process, "exec");
 		PackageManager.queuePackage("test-pack");
 		expect(Util.log).toHaveBeenCalledTimes(0);
+		expect(mockFs.writeFile).toHaveBeenCalledWith(jasmine.any(String), jasmine.stringMatching(/"test-pack": "\*"/));
 		expect(child_process.exec).toHaveBeenCalledTimes(1);
 		expect(child_process.exec).toHaveBeenCalledWith(
 			`npm install test-pack --quiet --no-save`, {}, jasmine.any(Function));

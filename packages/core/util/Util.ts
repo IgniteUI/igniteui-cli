@@ -118,7 +118,7 @@ export class Util {
 		return imageExtensions.indexOf(path.extname(filePath)) !== -1;
 	}
 
-	public static applyConfigTransformation =(data: string, configuration: { [key: string]: string }): string => {
+	public static applyConfigTransformation = (data: string, configuration: { [key: string]: string }): string => {
 		let key;
 		for (key in configuration) {
 			data = data.replace(new RegExp(Util.escapeRegExp(key), "g"), configuration[key]);

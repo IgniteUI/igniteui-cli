@@ -120,8 +120,16 @@ describe("Unit - Registry commands", () => {
 			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", skipRoute: true, yes: true }));
 
 			const cached = path.join(root, "home", ".igniteui-cli", "registry-cache", "@acme", "orders-grid", "1.2.0");
-			expect(fs.existsSync(path.join(cached, "files/src/app/__path__/__filePrefix__.tsx"))).toBeTrue();
+			expect(fs.readdirSync(cached)).toEqual(["template.json"]);
 			expect(Object.keys(JSON.parse(fs.readFileSync(path.join(cached, "template.json"), "utf8")))).not.toContain("rootPath");
+		});
+
+		it("saves a package that names no version", async () => {
+			routes["https://templates.example/r/orders-grid.json"] = item({ packages: ["acme-orders-ui"] });
+
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", skipRoute: true, yes: true }));
+
+			expect(JSON.parse(fs.readFileSync(path.join(project, "package.json"), "utf8")).dependencies).toEqual({ "acme-orders-ui": "*" });
 		});
 
 		it("does not send the template or the file name to analytics", async () => {
@@ -595,6 +603,20 @@ describe("Unit - Registry commands", () => {
 			expect(sent().map(x => [x.url, x.headers.Authorization]))
 				.toEqual([["https://private.example/r/registry.json", "Bearer t0p-s3cret"]]);
 			expect(output()).not.toContain("s3cret");
+		});
+
+		it("keeps the registries of the global config, and their headers, out of the project's file", async () => {
+			writeGlobal({ "@private": { url: PRIVATE_URL, headers: { Authorization: "Bearer gh-s3cret" } } });
+			writeConfig({ registries: undefined });
+			routes["https://private.example/r/orders-grid.json"] = item();
+
+			await addCmd.handler(args({ template: "@private/orders-grid", name: "orders", skipRoute: true, yes: true }));
+			await addCmd.handler(args({ template: "@private/orders-grid", name: "more orders", skipRoute: true, yes: true }));
+
+			expect(errors).toEqual([]);
+			expect(fs.readFileSync(path.join(project, "ignite-ui-cli.json"), "utf8")).not.toContain("s3cret");
+			expect(readConfig().registries).toBeUndefined();
+			expect(fs.existsSync(path.join(project, "src/app/more-orders/more-orders.tsx"))).toBeTrue();
 		});
 
 		it("stops before any request when a variable of a header is not set", async () => {

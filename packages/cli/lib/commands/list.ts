@@ -152,13 +152,16 @@ export async function listProjectRegistries(projectType?: string): Promise<boole
 		return false;
 	}
 	for (const { namespace } of registries) {
-		await listRegistry(namespace, "custom", projectType);
+		await listRegistry(namespace, "custom", projectType, false);
 	}
 	return true;
 }
 
-/** Lists a registry's templates, only those for the framework and project type when they are known */
-async function listRegistry(namespace: string, framework?: string, projectType?: string): Promise<void> {
+/**
+ * Lists a registry's templates, only those for the framework and project type when they are known.
+ * @param projects false inside a project, where a project template is of no use
+ */
+async function listRegistry(namespace: string, framework?: string, projectType?: string, projects = true): Promise<void> {
 	GoogleAnalytics.post({
 		t: "event",
 		ec: "$ig list",
@@ -181,7 +184,8 @@ async function listRegistry(namespace: string, framework?: string, projectType?:
 		throw error;
 	}
 
-	items = items.filter(x => (!framework || x.framework === framework) && (!projectType || x.projectType === projectType));
+	items = items.filter(x => (!framework || x.framework === framework) && (!projectType || x.projectType === projectType)
+		&& (projects || x.type !== "project"));
 	const scope = framework ? ` for ${framework}${projectType ? ` (${projectType})` : ""}` : "";
 	if (!items.length) {
 		return Util.log(`${namespace} (${location}) has no templates${scope}.`);
