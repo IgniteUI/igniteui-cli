@@ -18,26 +18,30 @@ jobs:
     runs-on: ubuntu-latest
 
     permissions:
-      pull-requests: read
+      contents: read
 
     outputs:
       changed: ${{ steps.files.outputs.changed }}
 
     steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+            fetch-depth: 2
+            persist-credentials: false
       - name: Find dependency manifest and lock file changes
         id: files
         shell: bash
-        env:
-            GH_TOKEN: ${{ github.token }}
-            REPO: ${{ github.repository }}
-            PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-            # A failed API call fails the job (bash -e) instead of passing as "no changes".
-            files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename')
+            # Changes from the base (HEAD^1); a git error fails the job (bash -e).
+            # --no-renames lists both sides of a rename; -z and LC_ALL=C match each whole file name.
+            export LC_ALL=C
+            git diff --name-only --no-renames -z HEAD^1 HEAD > "$RUNNER_TEMP/files"
             # Project-template manifests are excluded: CI never installs them.
-            changed=$(printf '%s\n' "$files" \
-                | grep -E '(^|/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$' \
-                | grep -v -E '^packages/cli/templates/.+/files/package\.json$' || true)
+            changed=$(cat "$RUNNER_TEMP/files" \
+                | grep -z -E '(^|/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$' \
+                | grep -z -v -E '^packages/cli/templates/.+/files/package\.json$' \
+                | tr '\0' '\n' || true)
             if [ -z "$changed" ]; then
                 echo "No dependency manifest or lock file changes."
                 echo "changed=false" >> "$GITHUB_OUTPUT"
