@@ -166,7 +166,10 @@ export function getMcpConfigStatus(): McpConfigStatus[] {
 export interface LegacyMcpConfigReport {
 	/** What the file lists and why VS Code doesn't read it */
 	detail: string;
-	/** What to do: remove the entries when `.mcp.json` lists every Ignite UI server, otherwise configure `.mcp.json` */
+	/**
+	 * What to do: remove the entries when `.mcp.json` lists every Ignite UI server, otherwise configure `.mcp.json`,
+	 * after fixing its JSON when it has syntax errors
+	 */
 	fix: string;
 }
 
@@ -185,12 +188,16 @@ export function getLegacyMcpConfigReport(
 		return null;
 	}
 	const generic = AI_ASSISTANT_MCP_CONFIGS.generic.mcpFilePath;
-	const genericComplete = configs.some(x => x.mcpFilePath === generic && !x.missingServers.length);
+	const genericStatus = configs.find(x => x.mcpFilePath === generic);
+	let fix = `Run: ${command} --assistants generic`;
+	if (genericStatus?.invalid) {
+		fix = `Fix the JSON in ${generic}, then run: ${command} --assistants generic`;
+	} else if (genericStatus && !genericStatus.missingServers.length) {
+		fix = `Remove the Ignite UI servers from ${legacy.mcpFilePath}: ${generic} lists them too`;
+	}
 	return {
 		detail: `${legacy.mcpFilePath} lists Ignite UI MCP servers, but VS Code reads it only in its deprecated Local harness`,
-		fix: genericComplete
-			? `Remove the Ignite UI servers from ${legacy.mcpFilePath}: ${generic} lists them too`
-			: `Run: ${command} --assistants generic`
+		fix
 	};
 }
 
