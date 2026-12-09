@@ -81,13 +81,14 @@ CLAUDE.md                              ← imports AGENTS.md (`@AGENTS.md`) for 
   settings.json                        ← Claude Code permission rules (see Permissions)
   skills/<name>/SKILL.md               ← Claude Code pointer skills, generated from .agents/skills/ (do not edit)
 scripts/sync-agents.mjs                ← writes the pointer skills; CI runs it with --check
+.github/workflows/nodejs.yml           ← CI; waits for approval of dependency changes
 ```
 
 ---
 
 ## Permissions
 
-Every limit on the workflows (the git rules, the "Maintenance Workflows" rules in `AGENTS.md`, each workflow's "Limits") is an instruction the assistant follows, except for the parts Claude Code enforces below. Review the diff before you commit or merge the agent's pull request; branch protection on `master` is what actually keeps a cloud agent off it.
+Every limit on the workflows (the git rules, the "Maintenance Workflows" rules in `AGENTS.md`, each workflow's "Limits") is an instruction the assistant follows, except for the parts Claude Code and CI enforce below. Review the diff before you commit or merge the agent's pull request; branch protection on `master` is what actually keeps a cloud agent off it.
 
 ### Claude Code
 
@@ -98,7 +99,13 @@ Every limit on the workflows (the git rules, the "Maintenance Workflows" rules i
 - `ask` overrides `allow`, so personal settings cannot skip these prompts, and they still prompt in auto mode; a non-interactive run (`claude -p`) cannot answer them, so the action does not run.
 - **Deny** reads of `.env`, `.env.*`, `.npmrc`, `secrets/`, `*.pem`, `*.key` and `*.pfx` at any depth.
 - Not matched: project-template manifests (`**/files/package.json`), which template maintenance edits on purpose; `npm ci`; `scripts/smoke-test.sh`, whose installs run inside the script; the skills' helper scripts.
-- The rules cover Claude Code's file tools and the shell commands it can analyze, not files a script or subprocess changes. Copilot has no file-level permission settings and relies on `AGENTS.md`.
+- The rules cover Claude Code's file tools and the shell commands it can analyze, not files a script or subprocess changes. Copilot has no file-level permission settings and relies on `AGENTS.md` and the CI approval.
+
+### CI
+
+- A pull request that changes a `package.json` or lock file, Dependabot's included, waits until a required reviewer of the `dependency-review` environment approves the run. Until then `run-tests` installs nothing; a rejection fails it.
+- Not matched: project-template manifests (`packages/cli/templates/**/files/package.json`), which CI never installs.
+- Configure `dependency-review` in the repository settings with Required reviewers and unrestricted deployment branches (pull request runs use `refs/pull/<number>/merge`). If it does not exist, the workflow creates it without reviewers and runs go ahead unapproved.
 
 ### Cloud Agent
 

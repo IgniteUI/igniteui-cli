@@ -74,7 +74,7 @@ Adding or changing an MCP tool (schema, handler, description, tests, every doc t
 ## Key Conventions
 
 - **use npm** - follow/update the `package-lock.json` lockfile (update it only when the task itself changes dependencies; workflow skill runs leave it untouched, see Maintenance Workflows)
-- CI runs on Node 24.x and 26.x with `npm ci`
+- CI runs on Node 24.x and 26.x with `npm ci`; on a pull request that changes a `package.json` or lockfile (other than project-template manifests), it waits for a maintainer to approve the run
 - ESLint: `no-var`, `no-eval`, `prefer-const`, `no-console` (off in test files), `no-duplicate-imports`
 - Test files match pattern `*[sS]pec.ts` — found in `spec/`, `packages/cli/migrations/`, `packages/igx-templates/`, `packages/ng-schematics/`
 
