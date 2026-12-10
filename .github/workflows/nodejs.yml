@@ -10,13 +10,77 @@ on:
     branches: [ master, vNext, '[0-9]+.[0-9]+.x' ]
 
 jobs:
+  # Pull requests that change a package.json or lock file wait for approval
+  # of the `dependency-review` environment before any job installs packages.
+  dependency-changes:
+    if: github.event_name == 'pull_request'
+
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    outputs:
+      changed: ${{ steps.files.outputs.changed }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+            fetch-depth: 2
+            persist-credentials: false
+      - name: Find dependency manifest and lock file changes
+        id: files
+        shell: bash
+        run: |
+            # Changes from the base (HEAD^1); a git error fails the job (bash -e).
+            # --no-renames lists both sides of a rename; -z and LC_ALL=C match each whole file name.
+            export LC_ALL=C
+            git diff --name-only --no-renames -z HEAD^1 HEAD > "$RUNNER_TEMP/files"
+            # Project-template manifests are excluded: CI never installs them.
+            changed=$(cat "$RUNNER_TEMP/files" \
+                | grep -z -E '(^|/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$' \
+                | grep -z -v -E '^packages/cli/templates/.+/files/package\.json$' \
+                | tr '\0' '\n' || true)
+            if [ -z "$changed" ]; then
+                echo "No dependency manifest or lock file changes."
+                echo "changed=false" >> "$GITHUB_OUTPUT"
+                exit 0
+            fi
+            echo "Changed dependency files:"
+            # Indented, so a file name cannot start a workflow command.
+            printf '%s\n' "$changed" | sed 's/^/  - /'
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+
+  dependency-approval:
+    needs: dependency-changes
+    if: needs.dependency-changes.outputs.changed == 'true'
+
+    runs-on: ubuntu-latest
+
+    environment: dependency-review
+
+    steps:
+      - name: Approved
+        run: echo "A maintainer approved running CI with the dependency changes."
+
   run-tests:
+    needs: [ dependency-changes, dependency-approval ]
+    # Runs after approval, or when none is needed.
+    if: ${{ !cancelled() }}
+
     runs-on: ubuntu-latest
 
     strategy:
       matrix:
         node-version: [26.x, 24.x]
     steps:
+      # Fail rather than skip: a skipped required check counts as passing.
+      - name: Require approval of dependency changes
+        if: needs.dependency-changes.result == 'failure' || needs.dependency-approval.result == 'failure'
+        run: |
+          echo "::error::This pull request changes dependency manifests or lock files, and a maintainer has not approved the run."
+          exit 1
       - name: Checkout
         uses: actions/checkout@v6 #set credentials for every repository on the computer --global, so `New command` CLI tests pass
       - run: |
