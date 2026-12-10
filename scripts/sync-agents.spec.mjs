@@ -1,5 +1,6 @@
 // node --test scripts/sync-agents.spec.mjs (CI runs it; npm test does not)
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { describe, test } from "node:test";
 
 import { buildOutputs, diffOutputs, parseSkill, renderSkillPointer } from "./sync-agents.mjs";
@@ -17,6 +18,15 @@ const SKILL = [
 ].join("\n");
 
 const POINTER = ".claude/skills/demo-skill/SKILL.md";
+
+test("imports from node -e without running the script", () => {
+	const url = new URL("./sync-agents.mjs", import.meta.url).href;
+	const result = spawnSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(url)});`], { encoding: "utf8" });
+
+	assert.equal(result.stderr, "");
+	assert.equal(result.status, 0);
+	assert.equal(result.stdout, "");
+});
 
 describe("parseSkill", () => {
 	test("keeps name and description verbatim and drops the other keys", () => {

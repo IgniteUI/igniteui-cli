@@ -192,7 +192,7 @@ function main() {
 }
 
 // run only as a script, not when the spec imports this module
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 	try {
 		main();
 	} catch (error) {
