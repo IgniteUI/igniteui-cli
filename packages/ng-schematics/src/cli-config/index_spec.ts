@@ -504,6 +504,17 @@ export const appConfig: ApplicationConfig = {
 			expect(content.servers["angular-cli"]).toEqual({ command: "npx", args: ["-y", "@angular/cli", "mcp"] });
 		});
 
+		it("should add all three servers to an existing .vscode/mcp.json that holds no JSON object", async () => {
+			tree.create(mcpFilePath, "// todo\n");
+
+			await runner.runSchematic("ai-config", { assistants: ["vscode"] }, tree);
+
+			const content = JSON.parse(tree.readContent(mcpFilePath));
+			expect(content.servers["igniteui-cli"]).toEqual({ command: "npx", args: ["-y", "@igniteui/mcp-server"] });
+			expect(content.servers["igniteui-theming"]).toEqual({ command: "npx", args: ["-y", "igniteui-theming", "igniteui-theming-mcp"] });
+			expect(content.servers["angular-cli"]).toEqual({ command: "npx", args: ["-y", "@angular/cli", "mcp"] });
+		});
+
 		it("should add missing servers when only some are already present", async () => {
 			tree.create(mcpFilePath, JSON.stringify({
 				servers: {

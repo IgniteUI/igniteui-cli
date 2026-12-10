@@ -134,7 +134,10 @@ export function addMcpServers(
 		existingContent = undefined;
 	}
 
-	if (!existingContent) {
+	// A file with no JSON object (whitespace, comments only or `null`) parses to undefined or null:
+	// treat it like a missing file
+	const parsed = existingContent ? jsonc.parse(existingContent, undefined, { allowTrailingComma: true }) : undefined;
+	if (!existingContent || parsed === undefined || parsed === null) {
 		if (Object.keys(servers).length === 0) {
 			return false;
 		}
@@ -142,7 +145,6 @@ export function addMcpServers(
 		return true;
 	}
 
-	const parsed = jsonc.parse(existingContent);
 	const existing = parsed[rootKey] ?? {};
 	const formattingOptions: jsonc.FormattingOptions = { tabSize: 2, insertSpaces: true };
 
