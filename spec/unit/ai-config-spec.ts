@@ -132,6 +132,8 @@ describe("Unit - ai-config command", () => {
 		for (const [description, content] of [
 			["a truncated object", "{ \"mcpServers\": {"],
 			["a missing comma", "{ \"servers\": { \"a\": {} \"b\": {} } }"],
+			["punctuation only", "}"],
+			["a stray comma", ","],
 			["an array root", "[]"],
 			["a number root", "42"]
 		]) {

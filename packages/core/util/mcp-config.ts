@@ -84,10 +84,10 @@ interface ParsedMcpConfig {
 function parseMcpConfig(content: string): ParsedMcpConfig {
 	// jsonc recovers from syntax errors instead of throwing
 	const errors: jsonc.ParseError[] = [];
-	const parsed = jsonc.parse(content, errors, { allowTrailingComma: true });
+	// allowEmptyContent: whitespace and comments only are an empty file, not an error
+	const parsed = jsonc.parse(content, errors, { allowTrailingComma: true, allowEmptyContent: true });
 	if (parsed === undefined || parsed === null) {
-		// whitespace and comments only report "value expected": that is an empty file, not a broken one
-		return { invalid: errors.some(e => e.error !== jsonc.ParseErrorCode.ValueExpected) };
+		return { invalid: errors.length > 0 };
 	}
 	if (errors.length > 0 || typeof parsed !== "object" || Array.isArray(parsed)) {
 		return { invalid: true };
