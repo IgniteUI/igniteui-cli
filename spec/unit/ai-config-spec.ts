@@ -3,7 +3,7 @@ import { App, Config, FS_TOKEN, FsFileSystem, GoogleAnalytics, IFileSystem, Inqu
 import * as coreDetect from "../../packages/core/util/detect-framework";
 import { configureMCP, configureSkills, configureInstructions } from "../../packages/cli/lib/commands/ai-config";
 import * as aiConfig  from "../../packages/cli/lib/commands/ai-config";
-import { addMcpServers } from "../../packages/core/util/mcp-config";
+import { addMcpServers, InvalidMcpConfigError } from "../../packages/core/util/mcp-config";
 import { applyExclusiveToggle, exclusiveCheckbox, exclusiveCheckboxTesting } from "../../packages/core/prompt/ExclusiveCheckbox";
 import { InquirerWrapper as LocalInquirerWrapper, inquirerWrapperTesting } from "../../packages/core/prompt/InquirerWrapper";
 import { Separator } from "@inquirer/prompts";
@@ -128,6 +128,47 @@ describe("Unit - ai-config command", () => {
 				expect((config.mcpServers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
 			});
 		}
+
+		for (const [description, content] of [
+			["a truncated object", "{ \"mcpServers\": {"],
+			["a missing comma", "{ \"servers\": { \"a\": {} \"b\": {} } }"],
+			["an array root", "[]"],
+			["a number root", "42"]
+		]) {
+			it(`throws and does not write when the existing file holds ${description}`, () => {
+				const mockFs = createMockFs(content);
+				App.container.set(FS_TOKEN, mockFs);
+
+				expect(() => addMcpServers("vscode")).toThrowError(InvalidMcpConfigError, /\.vscode\/mcp\.json/);
+				expect(mockFs.writeFile).not.toHaveBeenCalled();
+			});
+		}
+
+		it("still updates a file with comments and trailing commas", () => {
+			const mockFs = createMockFs("{\n// mine\n\"servers\": { \"other\": { \"command\": \"x\", \"args\": [], }, },\n}");
+			App.container.set(FS_TOKEN, mockFs);
+
+			expect(addMcpServers("vscode")).toBe(true);
+			expect(mockFs.writeFile).toHaveBeenCalled();
+		});
+
+		it("configureMCP warns about an invalid file and still configures the other assistants", () => {
+			spyOn(Util, "warn");
+			const mockFs = createMockFs();
+			(mockFs.readFile as jasmine.Spy).and.callFake((p: string) => {
+				if (p === ".vscode/mcp.json") {
+					return "{ \"servers\": {";
+				}
+				throw new Error("ENOENT");
+			});
+			App.container.set(FS_TOKEN, mockFs);
+
+			configureMCP(["vscode", "cursor"]);
+
+			expect(Util.warn).toHaveBeenCalledWith(jasmine.stringContaining(".vscode/mcp.json"), "yellow");
+			expect(mockFs.writeFile).toHaveBeenCalledTimes(1);
+			expect(mockFs.writeFile).toHaveBeenCalledWith(".cursor/mcp.json", jasmine.any(String));
+		});
 
 		it("adds missing igniteui-theming server when only igniteui-cli is present", () => {
 			const mockFs = createMockFs(JSON.stringify({

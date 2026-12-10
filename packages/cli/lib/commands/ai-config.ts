@@ -7,6 +7,7 @@ import {
 	copyAISkillsToProject,
 	GoogleAnalytics,
 	InquirerWrapper,
+	InvalidMcpConfigError,
 	Util,
 	type AiCodingAssistant,
 	AI_ASSISTANT_MCP_CONFIGS,
@@ -26,7 +27,16 @@ import { ArgumentsCamelCase, CommandModule } from "yargs";
 export function configureMCP(assistants: AiCodingAssistant[]): void {
 	for (const assistant of assistants) {
 		const { mcpFilePath } = AI_ASSISTANT_MCP_CONFIGS[assistant];
-		const modified = addMcpServers(assistant);
+		let modified: boolean;
+		try {
+			modified = addMcpServers(assistant);
+		} catch (error) {
+			if (error instanceof InvalidMcpConfigError) {
+				Util.warn(error.message, "yellow");
+				continue;
+			}
+			throw error;
+		}
 
 		if (!modified) {
 			Util.log(Util.greenCheck() + ` Ignite UI MCP servers already configured in ${mcpFilePath}`);

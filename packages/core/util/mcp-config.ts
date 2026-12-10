@@ -74,6 +74,27 @@ function getIgniteUIMcpServers(fileSystem: IFileSystem): Record<string, McpServe
 	return IGNITEUI_MCP_SERVERS;
 }
 
+interface ParsedMcpConfig {
+	/** The file has syntax errors or its root is not a JSON object; it must not be edited. */
+	invalid: boolean;
+	/** The root object, or undefined when the file holds no JSON object at all (whitespace, comments only or `null`). */
+	root?: Record<string, any>;
+}
+
+function parseMcpConfig(content: string): ParsedMcpConfig {
+	// jsonc recovers from syntax errors instead of throwing
+	const errors: jsonc.ParseError[] = [];
+	const parsed = jsonc.parse(content, errors, { allowTrailingComma: true });
+	if (parsed === undefined || parsed === null) {
+		// whitespace and comments only report "value expected": that is an empty file, not a broken one
+		return { invalid: errors.some(e => e.error !== jsonc.ParseErrorCode.ValueExpected) };
+	}
+	if (errors.length > 0 || typeof parsed !== "object" || Array.isArray(parsed)) {
+		return { invalid: true };
+	}
+	return { invalid: false, root: parsed };
+}
+
 export interface McpConfigStatus {
 	mcpFilePath: string;
 	/** Ignite UI servers the file doesn't list. */
@@ -93,11 +114,9 @@ export function getMcpConfigStatus(): McpConfigStatus[] {
 		let servers: Record<string, unknown> = {};
 		let invalid = false;
 		try {
-			// jsonc recovers from syntax errors instead of throwing
-			const errors: jsonc.ParseError[] = [];
-			const parsed = jsonc.parse(fileSystem.readFile(mcpFilePath), errors, { allowTrailingComma: true });
-			invalid = errors.length > 0;
-			servers = (!invalid && parsed?.[rootKey]) || {};
+			const config = parseMcpConfig(fileSystem.readFile(mcpFilePath));
+			invalid = config.invalid;
+			servers = config.root?.[rootKey] || {};
 		} catch {
 			invalid = true;
 		}
@@ -110,6 +129,15 @@ export function getMcpConfigStatus(): McpConfigStatus[] {
 	return result;
 }
 
+/** The assistant's MCP config file has JSON syntax errors or no JSON object at its root, so it was left unchanged. */
+export class InvalidMcpConfigError extends Error {
+	constructor(public readonly mcpFilePath: string) {
+		super(`Cannot configure MCP servers in ${mcpFilePath}: it has JSON syntax errors or is not a JSON object. Fix the file and run the command again.`);
+		this.name = "InvalidMcpConfigError";
+		Object.setPrototypeOf(this, InvalidMcpConfigError.prototype);
+	}
+}
+
 type Update = [path: jsonc.JSONPath, value: unknown, currentValue: unknown];
 
 /**
@@ -118,6 +146,7 @@ type Update = [path: jsonc.JSONPath, value: unknown, currentValue: unknown];
  * @param assistant target AI coding assistant (defaults to "vscode")
  * @param additionalServers optional extra servers to include alongside the built-in ones
  * @returns whether the file was modified
+ * @throws InvalidMcpConfigError when the existing file has syntax errors or a non-object root; it is not written
  */
 export function addMcpServers(
 	assistant: AiCodingAssistant,
@@ -134,10 +163,14 @@ export function addMcpServers(
 		existingContent = undefined;
 	}
 
-	// A file with no JSON object (whitespace, comments only or `null`) parses to undefined or null:
-	// treat it like a missing file
-	const parsed = existingContent ? jsonc.parse(existingContent, undefined, { allowTrailingComma: true }) : undefined;
-	if (!existingContent || parsed === undefined || parsed === null) {
+	const config = existingContent ? parseMcpConfig(existingContent) : undefined;
+	// Editing a file with syntax errors would leave it invalid: leave it for the user to fix
+	if (config?.invalid) {
+		throw new InvalidMcpConfigError(mcpFilePath);
+	}
+	const parsed = config?.root;
+	// A file with no JSON object (whitespace, comments only or `null`) is treated like a missing file
+	if (!existingContent || !parsed) {
 		if (Object.keys(servers).length === 0) {
 			return false;
 		}
