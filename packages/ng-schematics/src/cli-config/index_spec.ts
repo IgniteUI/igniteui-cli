@@ -505,19 +505,19 @@ export const appConfig: ApplicationConfig = {
 			expect(content.mcpServers["angular-cli"]).toEqual({ type: "stdio", command: "npx", args: ["-y", "@angular/cli", "mcp"] });
 		});
 
-		it("should add all three servers to an existing .vscode/mcp.json that holds no JSON object", async () => {
+		it("should add all three servers to an existing .mcp.json that holds no JSON object", async () => {
 			tree.create(mcpFilePath, "// todo\n");
 
 			await runner.runSchematic("ai-config", { assistants: ["vscode"] }, tree);
 
 			const content = JSON.parse(tree.readContent(mcpFilePath));
-			expect(content.servers["igniteui-cli"]).toEqual({ command: "npx", args: ["-y", "@igniteui/mcp-server"] });
-			expect(content.servers["igniteui-theming"]).toEqual({ command: "npx", args: ["-y", "igniteui-theming", "igniteui-theming-mcp"] });
-			expect(content.servers["angular-cli"]).toEqual({ command: "npx", args: ["-y", "@angular/cli", "mcp"] });
+			expect(content.mcpServers["igniteui-cli"]).toEqual({ type: "stdio", command: "npx", args: ["-y", "@igniteui/mcp-server"] });
+			expect(content.mcpServers["igniteui-theming"]).toEqual({ type: "stdio", command: "npx", args: ["-y", "igniteui-theming", "igniteui-theming-mcp"] });
+			expect(content.mcpServers["angular-cli"]).toEqual({ type: "stdio", command: "npx", args: ["-y", "@angular/cli", "mcp"] });
 		});
 
-		it("should leave an existing .vscode/mcp.json with syntax errors unchanged", async () => {
-			const broken = "{ \"servers\": {";
+		it("should leave an existing .mcp.json with syntax errors unchanged", async () => {
+			const broken = "{ \"mcpServers\": {";
 			tree.create(mcpFilePath, broken);
 			const warnings: string[] = [];
 			const subscription = runner.logger.subscribe(entry => {
@@ -530,7 +530,7 @@ export const appConfig: ApplicationConfig = {
 			subscription.unsubscribe();
 
 			expect(tree.readContent(mcpFilePath)).toBe(broken);
-			expect(warnings.some(w => w.includes(".vscode/mcp.json") &&w.includes("syntax errors"))).toBe(true);
+			expect(warnings.some(w => w.includes(".mcp.json") && w.includes("syntax errors"))).toBe(true);
 		});
 
 		it("should add missing servers when only some are already present", async () => {
