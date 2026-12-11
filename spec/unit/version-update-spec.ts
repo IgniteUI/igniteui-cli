@@ -82,6 +82,7 @@ describe("Unit - version update", () => {
 		const matches: Record<string, unknown>[] = ([] as string[]).concat(versions).filter(v => semver.satisfies(v, range)).map(version => ({
 			...args.includes("name") ? { name } : {},
 			version,
+			...args.includes("versions") ? { versions } : {},
 			...typeof manifest === "function" ? manifest(version) : manifest
 		}));
 		const first = Object.keys(matches[0] ?? {});
@@ -1129,6 +1130,80 @@ describe("Unit - version update", () => {
 				expect([typescript.target, typescript.newRange, typescript.newest, typescript.nested]).toEqual(["5.9.3", "~5.9.3", undefined, undefined]);
 			});
 
+			describe("one major at a time", () => {
+				const multiMajor = (name: string, from: string, to: string, major: number) =>
+					`updating multiple major versions at once is not supported (${from} -> ${to}). ` +
+					`Update one major version at a time: run "ig update ${name}@${major}" to update to the latest ${major}.x version`;
+
+				it("updates an Ignite UI package within its major or to the next one, and rejects every request that skips a published major", () => {
+					mockProject({ dependencies: { [NPM_WEBCOMPONENTS]: "~5.2.0" } }, { [NPM_WEBCOMPONENTS]: "5.2.0" });
+					publish(NPM_WEBCOMPONENTS, ["5.2.0", "5.3.0", "6.0.0", "6.4.0", "7.0.0", "7.4.1", "8.0.0-rc.1"], "7.4.1", undefined, { next: "8.0.0-rc.1" });
+					const resolve = (spec?: string) => request(NPM_WEBCOMPONENTS, spec).map(c => [c.target, c.newRange, c.conflict])[0];
+
+					expect(resolve("^5")).toEqual(["5.3.0", "~5.3.0", undefined]);
+					expect(resolve("^6")).toEqual(["6.4.0", "~6.4.0", undefined]);
+					for (const [spec, to] of [[undefined, "7.4.1"], ["7", "7.4.1"], [">=6", "7.4.1"], ["latest", "7.4.1"], ["next", "8.0.0-rc.1"]] as [string | undefined, string][]) {
+						expect(resolve(spec)).withContext(spec ?? "no version").toEqual([undefined, undefined, multiMajor(NPM_WEBCOMPONENTS, "5.2.0", to, 6)]);
+					}
+				});
+
+				it("applies to Ignite UI packages by trial or licensed name, including igniteui-cli, counting only majors with a stable release", () => {
+					for (const name of [NPM_CLI, FEED_REACT_GRIDS, "lit"]) {
+						mockProject({ dependencies: { [name]: "^1.0.0" } }, { [name]: "1.0.0" });
+						publish(name, ["1.0.0", "2.0.0-rc.1", "3.0.0", "4.0.0"], "4.0.0");
+						const [latest] = request(name);
+
+						expect(request(name, "3")[0].target).withContext(name).toBe("3.0.0");
+						expect([latest.target, latest.conflict]).withContext(name)
+							.toEqual(name === "lit" ? ["4.0.0", undefined] : [undefined, multiMajor(name, "1.0.0", "4.0.0", 3)]);
+					}
+				});
+
+				it("rejects a group member that would skip a major, also when the requested package stays within its major", () => {
+					mockProject({ dependencies: { [NPM_REACT]: "~19.8.0", [NPM_WEBCOMPONENTS]: "~5.2.0" } }, { [NPM_REACT]: "19.8.0", [NPM_WEBCOMPONENTS]: "5.2.0" });
+					publish(NPM_REACT, ["19.8.0", "19.9.0"], "19.9.0", { dependencies: { [NPM_WEBCOMPONENTS]: "~7.4.1" } });
+					publish(NPM_WEBCOMPONENTS, ["5.2.0", "6.0.0", "7.4.1"], "7.4.1");
+
+					expect(request(NPM_REACT).map(c => [c.name, c.target, c.conflict])).toEqual([
+						[NPM_REACT, "19.9.0", undefined],
+						[NPM_WEBCOMPONENTS, undefined, multiMajor(NPM_WEBCOMPONENTS, "5.2.0", "7.4.1", 6)]
+					]);
+				});
+
+				it("can't be bypassed with --force, nor suggests it for a peer conflict it rejects, but still suggests it within one major", () => {
+					mockProject({ dependencies: { [NPM_WEBCOMPONENTS]: "~5.2.0", [NPM_DOCK_MANAGER]: "~1.17.0" } }, {
+						[NPM_WEBCOMPONENTS]: "5.2.0",
+						[NPM_DOCK_MANAGER]: { version: "1.17.0", peerDependencies: { [NPM_WEBCOMPONENTS]: "~5.2.0" } }
+					});
+					publish(NPM_WEBCOMPONENTS, ["5.2.0", "6.0.0", "7.4.1"], "7.4.1");
+					const pinned = `~5.2.0 (required by ${NPM_DOCK_MANAGER}@1.17.0)`;
+
+					for (const force of [false, true]) {
+						const [update] = request(NPM_WEBCOMPONENTS, "7", force);
+						expect([update.target, update.manifest, update.newRange, update.forced, update.overridable, update.conflict]).withContext(`force: ${force}`)
+							.toEqual([undefined, undefined, undefined, undefined, undefined, multiMajor(NPM_WEBCOMPONENTS, "5.2.0", "7.4.1", 6)]);
+					}
+					expect(request(NPM_WEBCOMPONENTS).map(c => [c.target, c.newest, c.conflict])).toEqual([["5.2.0", "7.4.1", undefined]]);
+					const [blocked] = request(NPM_WEBCOMPONENTS, "6");
+					const [forced] = request(NPM_WEBCOMPONENTS, "6", true);
+					expect([blocked.conflict, blocked.overridable]).toEqual([`no version in "6" satisfies ${pinned}`, true]);
+					expect([forced.target, forced.conflict, forced.forced]).toEqual(["6.0.0", undefined, pinned]);
+				});
+
+				it("drops the separate-copy and --force warnings of a plan it rejects", () => {
+					mockProject({ dependencies: { [NPM_WEBCOMPONENTS]: "~5.2.0", [NPM_GRID_LITE]: "~0.9.0" } }, { [NPM_WEBCOMPONENTS]: "5.2.0", [NPM_GRID_LITE]: "0.9.0" });
+					publish(NPM_GRID_LITE, ["0.9.0", "0.10.0"], "0.10.0");
+					for (const field of ["dependencies", "peerDependencies"]) {
+						publish(NPM_WEBCOMPONENTS, ["5.2.0", "6.0.0", "7.4.1"], "7.4.1", { [field]: { [NPM_GRID_LITE]: "^0.11.0" } });
+
+						expect(request(NPM_WEBCOMPONENTS, "7", true).map(c => [c.name, c.target, c.conflict, c.forced, c.nested])).withContext(field).toEqual([
+							[NPM_WEBCOMPONENTS, undefined, multiMajor(NPM_WEBCOMPONENTS, "5.2.0", "7.4.1", 6), undefined, undefined],
+							[NPM_GRID_LITE, "0.10.0", undefined, undefined, undefined]
+						]);
+					}
+				});
+			});
+
 			describe("with a package held back by an unchanged one", () => {
 				const requiredByPin = "^2.0.0 (required by example-pin@1.0.0)";
 				const project = (dependencies: Record<string, string>, installed: Record<string, string | object>) => mockProject(
@@ -1282,6 +1357,17 @@ describe("Unit - version update", () => {
 			});
 		});
 
+		it("names the next major with a stable release of an Ignite UI package more than one major behind, but not of a third-party package", async () => {
+			mockProject({ dependencies: { [NPM_REACT_GRIDS]: "~16.0.0", lit: "^1.0.0" } });
+			publish(NPM_REACT_GRIDS, ["16.0.0", "17.0.0-beta.1", "18.0.0", "19.0.0"], "19.0.0");
+			publish("lit", ["1.0.0", "2.0.0", "3.0.0"], "3.0.0", igUpdate());
+
+			expect((await discoverUpdates()).updates).toEqual([
+				{ name: NPM_REACT_GRIDS, baseline: "16.0.0", latest: "19.0.0", major: 18 },
+				{ name: "lit", baseline: "1.0.0", latest: "3.0.0" }
+			]);
+		});
+
 		it("skips invalid names with a warning and unsupported specs silently, looking each package up once", async () => {
 			spyOn(Util, "log");
 			mockProject({ dependencies: { Bad_Name: "^1.0.0", [NPM_REACT]: "workspace:*", [NPM_CLI]: "~15.7.0" }, devDependencies: { [NPM_CLI]: "~15.7.0" } });
@@ -1290,7 +1376,7 @@ describe("Unit - version update", () => {
 			expect(await discoverUpdates()).toEqual({ updates: [], failures: [] });
 			expect(Util.warn).toHaveBeenCalledOnceWith('Skipped "Bad_Name": not a valid package name.', "yellow");
 			expect(Util.log).not.toHaveBeenCalled();
-			expect(lookups()).toEqual([`${NPM_CLI}@latest version ig-update --json`]);
+			expect(lookups()).toEqual([`${NPM_CLI}@latest version ig-update versions --json`]);
 
 			await discoverUpdates(true);
 
@@ -1342,7 +1428,7 @@ describe("Unit - version update", () => {
 
 			expect((await discoverUpdates()).updates.length).toBe(10);
 			expect(most).toBe(8);
-			expect(execFile.calls.allArgs()).toEqual(names.map(name => ["npm", ["view", `${name}@latest`, "version", "ig-update", "--json"],
+			expect(execFile.calls.allArgs()).toEqual(names.map(name => ["npm", ["view", `${name}@latest`, "version", "ig-update", "versions", "--json"],
 				{ encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }, jasmine.any(Function)]));
 		});
 

@@ -172,7 +172,7 @@ describe("Unit - Update command", () => {
 			const getPlan = plan();
 			const discovered = discover({ updates: [
 				{ name: "igniteui-cli", baseline: "15.7.0", latest: "15.8.2" },
-				{ name: WC, baseline: "6.0.0", latest: "7.4.1" }
+				{ name: WC, baseline: "5.2.0", latest: "7.4.1", major: 6 }
 			], failures: [] });
 
 			await run({ force: true, allowDirty: true, skipInstall: true, dryRun: true });
@@ -181,7 +181,7 @@ describe("Unit - Update command", () => {
 			expect(output).toEqual([
 				"Updates available:",
 				"  igniteui-cli            15.7.0 -> 15.8.2  ig update igniteui-cli",
-				"  igniteui-webcomponents  6.0.0 -> 7.4.1    ig update igniteui-webcomponents",
+				"  igniteui-webcomponents  5.2.0 -> 7.4.1    ig update igniteui-webcomponents@6",
 				hint
 			]);
 			expect(read("package.json")).toBe(original);

@@ -76,6 +76,7 @@ const command: UpdateCommandType = {
 				"  Without packages, lists the available updates of the packages that support ig update, changing nothing.\n" +
 				"  With packages, updates them with their package group and the peer dependencies they need, installs,\n" +
 				"  then runs the migrations they declare in \"ig-update\".\n" +
+				"  Ignite UI packages are updated one major version at a time, like Angular's packages with ng update.\n" +
 				"  With --migrate-only or --name, runs the migrations an installed package declares in \"ig-update\".\n\n" +
 				"Angular:\n" +
 				"  Runs the project's ng update. Without packages, it lists the available updates; with packages,\n" +
@@ -332,7 +333,7 @@ async function listUpdates(verbose: boolean): Promise<void> {
 		const nameWidth = Math.max(...updates.map(u => u.name.length));
 		const versionWidth = Math.max(...versions.map(v => v.length));
 		Util.log("Updates available:");
-		updates.forEach(({ name }, i) => Util.log(`  ${name.padEnd(nameWidth)}  ${versions[i].padEnd(versionWidth)}  ig update ${name}`));
+		updates.forEach(({ name, major }, i) => Util.log(`  ${name.padEnd(nameWidth)}  ${versions[i].padEnd(versionWidth)}  ig update ${name}${major ? `@${major}` : ""}`));
 	} else {
 		Util.log(failures.length ? "No updates found among the packages that could be checked." : "No updates available for the packages that support ig update.");
 	}
