@@ -2,7 +2,7 @@ import * as ts from "typescript";
 import { DependencyNotFoundException } from "@angular-devkit/core";
 import { chain, FileDoesNotExistException, Rule, SchematicContext, Tree } from "@angular-devkit/schematics";
 import { RunSchematicTask } from "@angular-devkit/schematics/tasks";
-import { addClassToBody, addMcpServers, AIAgentTarget, AiCodingAssistant, App, copyAgentInstructionFiles, copyAISkillsToProject, FormatSettings, McpServerEntry, NPM_ANGULAR, resolvePackage, TEMPLATE_MANAGER, TypeScriptAstTransformer, TypeScriptUtils } from "@igniteui/cli-core";
+import { addClassToBody, addMcpServers, AIAgentTarget, AiCodingAssistant, App, copyAgentInstructionFiles, copyAISkillsToProject, FormatSettings, InvalidMcpConfigError, McpServerEntry, NPM_ANGULAR, resolvePackage, TEMPLATE_MANAGER, TypeScriptAstTransformer, TypeScriptUtils } from "@igniteui/cli-core";
 import { AngularTypeScriptFileUpdate, SKIP_AI_CONFIG_ENV } from "@igniteui/angular-templates";
 import { createCliConfig } from "../utils/cli-config";
 import { setVirtual } from "../utils/NgFileSystem";
@@ -121,7 +121,7 @@ function appInit(tree: Tree) {
 }
 
 function aiConfig({ init, agents, assistants }: { init: boolean; agents: AIAgentTarget[]; assistants: AiCodingAssistant[] }): Rule {
-	return (tree: Tree) => {
+	return (tree: Tree, context: SchematicContext) => {
 		if (init) {
 			appInit(tree);
 		}
@@ -136,7 +136,15 @@ function aiConfig({ init, agents, assistants }: { init: boolean; agents: AIAgent
 		};
 
 		for (const assistant of assistants) {
-			addMcpServers(assistant, angularCliServer);
+			try {
+				addMcpServers(assistant, angularCliServer);
+			} catch (error) {
+				if (error instanceof InvalidMcpConfigError) {
+					context.logger.warn(error.message);
+					continue;
+				}
+				throw error;
+			}
 		}
 	};
 }

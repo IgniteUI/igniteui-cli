@@ -38,9 +38,9 @@ export function checkMcpConfig(): CheckResult {
 		return {
 			id, group: GROUP, status: "warn",
 			detail: configs
-				.map(x => x.invalid ? `${x.mcpFilePath} is not valid JSON` : `${x.mcpFilePath} lacks ${x.missingServers.join(", ")}`)
+				.map(x => x.invalid ? `${x.mcpFilePath} is not a valid MCP configuration` : `${x.mcpFilePath} lacks ${x.missingServers.join(", ")}`)
 				.join("; "),
-			fix: invalid.length ? `Fix the JSON in ${invalid.map(x => x.mcpFilePath).join(", ")}` : AI_CONFIG_FIX
+			fix: invalid.length ? `Fix ${invalid.map(x => x.mcpFilePath).join(", ")}` : AI_CONFIG_FIX
 		};
 	}
 	return {
