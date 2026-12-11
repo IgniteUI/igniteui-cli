@@ -515,6 +515,23 @@ export const appConfig: ApplicationConfig = {
 			expect(content.servers["angular-cli"]).toEqual({ command: "npx", args: ["-y", "@angular/cli", "mcp"] });
 		});
 
+		it("should leave an existing .vscode/mcp.json with syntax errors unchanged", async () => {
+			const broken = "{ \"servers\": {";
+			tree.create(mcpFilePath, broken);
+			const warnings: string[] = [];
+			const subscription = runner.logger.subscribe(entry => {
+				if (entry.level === "warn") {
+					warnings.push(entry.message);
+				}
+			});
+
+			await runner.runSchematic("ai-config", { assistants: ["vscode"] }, tree);
+			subscription.unsubscribe();
+
+			expect(tree.readContent(mcpFilePath)).toBe(broken);
+			expect(warnings.some(w => w.includes(".vscode/mcp.json") &&w.includes("syntax errors"))).toBe(true);
+		});
+
 		it("should add missing servers when only some are already present", async () => {
 			tree.create(mcpFilePath, JSON.stringify({
 				servers: {

@@ -447,8 +447,40 @@ describe("Unit - Doctor", () => {
 		it("warns about a configuration with syntax errors", () => {
 			mockFileSystem({ ".mcp.json": `{ "mcpServers": ${JSON.stringify(MCP_SERVERS)}` });
 			expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
-				status: "warn", detail: ".mcp.json is not valid JSON", fix: "Fix the JSON in .mcp.json"
+				status: "warn", detail: ".mcp.json is not a valid MCP configuration", fix: "Fix .mcp.json"
 			}));
+		});
+		for (const [description, content] of [
+			["whitespace only", " \n\n"],
+			["comments only", "// todo\n/* nothing yet */\n"],
+			["null", "null\n"]
+		]) {
+			it(`reports missing servers for a configuration that holds ${description}`, () => {
+				mockFileSystem({ ".mcp.json": content });
+				expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
+					status: "warn",
+					detail: ".mcp.json lacks igniteui-cli, igniteui-theming",
+					fix: "Run: ig ai-config"
+				}));
+			});
+		}
+		for (const [description, content] of [
+			["a number root", "42"],
+			["an array root", "[]"],
+			["punctuation only", "}"],
+			["an array server entry", "{ \"mcpServers\": [] }"],
+			["a null server entry", "{ \"mcpServers\": null }"]
+		]) {
+			it(`reports an invalid configuration that holds ${description}`, () => {
+				mockFileSystem({ ".mcp.json": content });
+				expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
+					status: "warn", detail: ".mcp.json is not a valid MCP configuration", fix: "Fix .mcp.json"
+				}));
+			});
+		}
+		it("accepts a configuration that starts with a UTF-8 BOM", () => {
+			mockFileSystem({ ".mcp.json": `\uFEFF{ "mcpServers": ${JSON.stringify(MCP_SERVERS)} }` });
+			expect(checkMcpConfig().status).toBe("ok");
 		});
 		it("accepts trailing commas in a configuration", () => {
 			mockFileSystem({ ".mcp.json": `{ "mcpServers": ${JSON.stringify(MCP_SERVERS)}, }` });
