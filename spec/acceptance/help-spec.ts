@@ -293,6 +293,7 @@ describe("Help command", () => {
 		  Without packages, lists the available updates of the packages that support ig update, changing nothing.
 		  With packages, updates them with their package group and the peer dependencies they need, installs,
 		  then runs the migrations they declare in "ig-update".
+		  Ignite UI packages are updated one major version at a time, like Angular's packages with ng update.
 		  With --migrate-only or --name, runs the migrations an installed package declares in "ig-update".
 		Angular:
 		  Runs the project's ng update. Without packages, it lists the available updates; with packages,
