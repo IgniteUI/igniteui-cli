@@ -75,21 +75,38 @@ function getIgniteUIMcpServers(fileSystem: IFileSystem): Record<string, McpServe
 }
 
 interface ParsedMcpConfig {
-	/** The file has syntax errors or its root is not a JSON object; it must not be edited. */
+	/** The file has syntax errors, its root is not a JSON object or its server entry is not an object; it must not be edited. */
 	invalid: boolean;
 	/** The root object, or undefined when the file holds no JSON object at all (whitespace, comments only or `null`). */
 	root?: Record<string, any>;
 }
 
-function parseMcpConfig(content: string): ParsedMcpConfig {
+/**
+ * Editors on Windows often save JSON with a UTF-8 BOM. jsonc reports a leading BOM as a syntax error,
+ * and jsonc.modify rewrites the whole document instead of editing it, so it's set aside for both.
+ */
+const UTF8_BOM = "\uFEFF";
+
+function splitBom(content: string): { bom: string, text: string } {
+	return content.startsWith(UTF8_BOM)
+		? { bom: UTF8_BOM, text: content.slice(UTF8_BOM.length) }
+		: { bom: "", text: content };
+}
+
+function isPlainObject(value: unknown): value is Record<string, any> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseMcpConfig(content: string, rootKey: string): ParsedMcpConfig {
 	// jsonc recovers from syntax errors instead of throwing
 	const errors: jsonc.ParseError[] = [];
 	// allowEmptyContent: whitespace and comments only are an empty file, not an error
-	const parsed = jsonc.parse(content, errors, { allowTrailingComma: true, allowEmptyContent: true });
+	const parsed = jsonc.parse(splitBom(content).text, errors, { allowTrailingComma: true, allowEmptyContent: true });
 	if (parsed === undefined || parsed === null) {
 		return { invalid: errors.length > 0 };
 	}
-	if (errors.length > 0 || typeof parsed !== "object" || Array.isArray(parsed)) {
+	// a server entry that is not an object (`[]`, `"x"`, `null`) can't be edited either
+	if (errors.length > 0 || !isPlainObject(parsed) || (parsed[rootKey] !== undefined && !isPlainObject(parsed[rootKey]))) {
 		return { invalid: true };
 	}
 	return { invalid: false, root: parsed };
@@ -114,7 +131,7 @@ export function getMcpConfigStatus(): McpConfigStatus[] {
 		let servers: Record<string, unknown> = {};
 		let invalid = false;
 		try {
-			const config = parseMcpConfig(fileSystem.readFile(mcpFilePath));
+			const config = parseMcpConfig(fileSystem.readFile(mcpFilePath), rootKey);
 			invalid = config.invalid;
 			servers = config.root?.[rootKey] || {};
 		} catch {
@@ -129,10 +146,10 @@ export function getMcpConfigStatus(): McpConfigStatus[] {
 	return result;
 }
 
-/** The assistant's MCP config file has JSON syntax errors or no JSON object at its root, so it was left unchanged. */
+/** The assistant's MCP config file has JSON syntax errors or an unexpected structure, so it was left unchanged. */
 export class InvalidMcpConfigError extends Error {
-	constructor(public readonly mcpFilePath: string) {
-		super(`Cannot configure MCP servers in ${mcpFilePath}: it has JSON syntax errors or is not a JSON object. Fix the file and run the command again.`);
+	constructor(public readonly mcpFilePath: string, rootKey: string) {
+		super(`Cannot configure MCP servers in ${mcpFilePath}: it has JSON syntax errors or an unexpected structure (the root and the "${rootKey}" entry must be objects). Fix the file and run the command again.`);
 		this.name = "InvalidMcpConfigError";
 		Object.setPrototypeOf(this, InvalidMcpConfigError.prototype);
 	}
@@ -146,7 +163,7 @@ type Update = [path: jsonc.JSONPath, value: unknown, currentValue: unknown];
  * @param assistant target AI coding assistant (defaults to "vscode")
  * @param additionalServers optional extra servers to include alongside the built-in ones
  * @returns whether the file was modified
- * @throws InvalidMcpConfigError when the existing file has syntax errors or a non-object root; it is not written
+ * @throws InvalidMcpConfigError when the existing file has syntax errors, or its root or server entry is not an object; it is not written
  */
 export function addMcpServers(
 	assistant: AiCodingAssistant,
@@ -163,10 +180,10 @@ export function addMcpServers(
 		existingContent = undefined;
 	}
 
-	const config = existingContent ? parseMcpConfig(existingContent) : undefined;
+	const config = existingContent ? parseMcpConfig(existingContent, rootKey) : undefined;
 	// Editing a file with syntax errors would leave it invalid: leave it for the user to fix
 	if (config?.invalid) {
-		throw new InvalidMcpConfigError(mcpFilePath);
+		throw new InvalidMcpConfigError(mcpFilePath, rootKey);
 	}
 	const parsed = config?.root;
 	// A file with no JSON object (whitespace, comments only or `null`) is treated like a missing file
@@ -181,7 +198,9 @@ export function addMcpServers(
 	const existing = parsed[rootKey] ?? {};
 	const formattingOptions: jsonc.FormattingOptions = { tabSize: 2, insertSpaces: true };
 
-	let text = existingContent;
+	// edit the text without the BOM and put it back when writing
+	const { bom, text: content } = splitBom(existingContent);
+	let text = content;
 	let modified = false;
 
 	for (const [key, value] of Object.entries(servers)) {
@@ -204,7 +223,7 @@ export function addMcpServers(
 	}
 
 	if (modified) {
-		fileSystem.writeFile(mcpFilePath, text);
+		fileSystem.writeFile(mcpFilePath, bom + text);
 	}
 
 	return modified;

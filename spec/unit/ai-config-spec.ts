@@ -134,6 +134,9 @@ describe("Unit - ai-config command", () => {
 			["a missing comma", "{ \"servers\": { \"a\": {} \"b\": {} } }"],
 			["punctuation only", "}"],
 			["a stray comma", ","],
+			["an array server entry", "{ \"servers\": [] }"],
+			["a string server entry", "{ \"servers\": \"x\" }"],
+			["a null server entry", "{ \"servers\": null }"],
 			["an array root", "[]"],
 			["a number root", "42"]
 		]) {
@@ -145,6 +148,21 @@ describe("Unit - ai-config command", () => {
 				expect(mockFs.writeFile).not.toHaveBeenCalled();
 			});
 		}
+
+		it("updates a file that starts with a UTF-8 BOM and keeps the BOM and the existing servers", () => {
+			const other = { command: "x", args: [] };
+			const mockFs = createMockFs("\uFEFF{ \"servers\": { \"other\": { \"command\": \"x\", \"args\": [] } } }");
+			App.container.set(FS_TOKEN, mockFs);
+
+			expect(addMcpServers("vscode")).toBe(true);
+
+			const written = (mockFs.writeFile as jasmine.Spy).calls.mostRecent().args[1] as string;
+			expect(written.startsWith("\uFEFF")).toBe(true);
+			const config = JSON.parse(written.slice(1));
+			expect(config.servers.other).toEqual(other);
+			expect(config.servers[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
+			expect(config.servers[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
+		});
 
 		it("still updates a file with comments and trailing commas", () => {
 			const mockFs = createMockFs("{\n// mine\n\"servers\": { \"other\": { \"command\": \"x\", \"args\": [], }, },\n}");
