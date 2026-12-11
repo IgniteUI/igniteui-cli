@@ -5,7 +5,7 @@
 //   node scripts/sync-agents.mjs --check  exit 1 if a pointer is missing or out of date
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const SKILLS_DIR = ".agents/skills";
 const CLAUDE_SKILLS_DIR = ".claude/skills";
@@ -191,8 +191,16 @@ function main() {
 	}
 }
 
-// run only as a script, not when the spec imports this module
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/** Whether Node started this file, also through a symlink or junction; false when another module imports it. */
+function isEntryPoint() {
+	try {
+		return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+	} catch {
+		return false; // argv[1] is missing (node -e, stdin) or not a file
+	}
+}
+
+if (isEntryPoint()) {
 	try {
 		main();
 	} catch (error) {

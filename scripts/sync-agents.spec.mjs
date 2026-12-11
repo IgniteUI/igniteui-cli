@@ -1,7 +1,11 @@
 // node --test scripts/sync-agents.spec.mjs (CI runs it; npm test does not)
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { buildOutputs, diffOutputs, parseSkill, renderSkillPointer } from "./sync-agents.mjs";
 
@@ -19,13 +23,31 @@ const SKILL = [
 
 const POINTER = ".claude/skills/demo-skill/SKILL.md";
 
-test("imports from node -e without running the script", () => {
-	const url = new URL("./sync-agents.mjs", import.meta.url).href;
-	const result = spawnSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(url)});`], { encoding: "utf8" });
+for (const args of [[], ["missing.mjs"]]) {
+	test(`imports from node -e without running the script, argv[1]: ${args[0]}`, () => {
+		const url = new URL("./sync-agents.mjs", import.meta.url).href;
+		const result = spawnSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(url)});`, ...args], { encoding: "utf8" });
 
-	assert.equal(result.stderr, "");
-	assert.equal(result.status, 0);
-	assert.equal(result.stdout, "");
+		assert.equal(result.stderr, "");
+		assert.equal(result.status, 0);
+		assert.equal(result.stdout, "");
+	});
+}
+
+test("runs when started through a symlink or junction", (t) => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "sync-agents-"));
+	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+	fs.mkdirSync(path.join(root, ".agents/skills/demo-skill"), { recursive: true });
+	fs.writeFileSync(path.join(root, ".agents/skills/demo-skill/SKILL.md"), SKILL);
+	fs.mkdirSync(path.join(root, "scripts"));
+	fs.copyFileSync(fileURLToPath(new URL("./sync-agents.mjs", import.meta.url)), path.join(root, "scripts/sync-agents.mjs"));
+	// a junction on Windows (no admin rights needed), a directory symlink elsewhere
+	fs.symlinkSync(path.join(root, "scripts"), path.join(root, "linked-scripts"), "junction");
+
+	const result = spawnSync(process.execPath, [path.join(root, "linked-scripts/sync-agents.mjs"), "--check"], { encoding: "utf8" });
+
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /out of date:\n {2}\.claude\/skills\/demo-skill\/SKILL\.md/);
 });
 
 describe("parseSkill", () => {
