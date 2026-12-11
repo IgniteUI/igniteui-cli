@@ -504,6 +504,34 @@ export const appConfig: ApplicationConfig = {
 			expect(content.mcpServers["angular-cli"]).toEqual({ type: "stdio", command: "npx", args: ["-y", "@angular/cli", "mcp"] });
 		});
 
+		it("should add all three servers to an existing .vscode/mcp.json that holds no JSON object", async () => {
+			tree.create(mcpFilePath, "// todo\n");
+
+			await runner.runSchematic("ai-config", { assistants: ["vscode"] }, tree);
+
+			const content = JSON.parse(tree.readContent(mcpFilePath));
+			expect(content.servers["igniteui-cli"]).toEqual({ command: "npx", args: ["-y", "@igniteui/mcp-server"] });
+			expect(content.servers["igniteui-theming"]).toEqual({ command: "npx", args: ["-y", "igniteui-theming", "igniteui-theming-mcp"] });
+			expect(content.servers["angular-cli"]).toEqual({ command: "npx", args: ["-y", "@angular/cli", "mcp"] });
+		});
+
+		it("should leave an existing .vscode/mcp.json with syntax errors unchanged", async () => {
+			const broken = "{ \"servers\": {";
+			tree.create(mcpFilePath, broken);
+			const warnings: string[] = [];
+			const subscription = runner.logger.subscribe(entry => {
+				if (entry.level === "warn") {
+					warnings.push(entry.message);
+				}
+			});
+
+			await runner.runSchematic("ai-config", { assistants: ["vscode"] }, tree);
+			subscription.unsubscribe();
+
+			expect(tree.readContent(mcpFilePath)).toBe(broken);
+			expect(warnings.some(w => w.includes(".vscode/mcp.json") &&w.includes("syntax errors"))).toBe(true);
+		});
+
 		it("should add missing servers when only some are already present", async () => {
 			tree.create(mcpFilePath, JSON.stringify({
 				mcpServers: {
