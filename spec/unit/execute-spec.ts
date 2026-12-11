@@ -79,12 +79,13 @@ describe("Unit - execute.js", () => {
 		expect(await runExecute("ai-config")).toBe("invoked");
 	});
 
-	it("runs update with the local CLI when it is a release of at least 16.0.0, not older than the invoked one", async () => {
+	it("runs update with the local CLI when it is a release newer than 16.0.1, not older than the invoked one", async () => {
 		const expected: Record<string, [string, string]> = {
 			"15.9.0": ["invoked", "invoked"],
 			"16.0.0-alpha.1": ["invoked", "invoked"],
 			"latest": ["invoked", "invoked"],
-			"16.0.0": ["local", "invoked"],
+			"16.0.0": ["invoked", "invoked"],
+			"16.0.1": ["invoked", "invoked"],
 			"16.1.0-beta.0": ["local", "invoked"],
 			"16.2.0": ["local", "local"]
 		};

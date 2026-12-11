@@ -1571,6 +1571,7 @@ describe("Unit - Update command", () => {
 		it("delegates React and Web Components updates with packages whatever the flags, doing nothing else but setting the exit code", async () => {
 			const original = project();
 			const getPlan = plan();
+			const migrationsUnsupported = spyOn(updateMigrations, "migrationsUnsupported");
 			const cases: [string, Flags][] = [
 				["webcomponents", {}],
 				["react", { packages: ["igniteui-react@^19", "igniteui-cli@17", WC] }],
@@ -1593,7 +1594,7 @@ describe("Unit - Update command", () => {
 			expect(getPlan).not.toHaveBeenCalled();
 			expect(spawnSync).not.toHaveBeenCalled();
 			expect(execSync).not.toHaveBeenCalled();
-			expect(checkDevKit).not.toHaveBeenCalled();
+			expect(migrationsUnsupported).not.toHaveBeenCalled();
 			expect(runMigrations).not.toHaveBeenCalled();
 			expect(posted()).toEqual([]);
 			expect(read("package.json")).toBe(original);

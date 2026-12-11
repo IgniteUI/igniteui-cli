@@ -5,8 +5,8 @@ import * as os from "os";
 import * as path from "path";
 import * as semver from "semver";
 
-// the first release with `ig update`; keep in sync with bin/execute.js
-const RUNNER_MIN_VERSION = "16.0.0";
+// the newest published release without `ig update` (no release up to 16.0.1 has it); keep in sync with bin/execute.js
+const LAST_RELEASE_WITHOUT_UPDATE = "16.0.1";
 const PACKAGE_JSON = path.join(__dirname, "../../package.json");
 
 export function selectRunner(verbose: boolean, requests: PackageRequest[], migrateOnly: boolean): string | undefined {
@@ -37,7 +37,7 @@ export function selectRunner(verbose: boolean, requests: PackageRequest[], migra
 		}
 	}
 	const newer = found
-		.filter(m => semver.valid(m.version) && semver.gte(m.version, RUNNER_MIN_VERSION) && semver.gt(m.version, running))
+		.filter(m => semver.valid(m.version) && semver.gt(m.version, LAST_RELEASE_WITHOUT_UPDATE) && semver.gt(m.version, running))
 		.sort((a, b) => semver.rcompare(a.version, b.version));
 	const runner = newer.find(m => !m.engines?.node || semver.satisfies(process.version, m.engines.node, { includePrerelease: true }));
 	if (newer[0] !== runner) {

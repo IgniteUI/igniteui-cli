@@ -5,8 +5,8 @@ const path = require("path");
 const { pathToFileURL } = require("url");
 const { hideBin } = require("yargs/helpers");
 
-// the first release with `ig update`; keep in sync with lib/update/update-runner.ts
-const RUNNER_MIN_VERSION = "16.0.0";
+// the newest published release without `ig update` (no release up to 16.0.1 has it); keep in sync with lib/update/update-runner.ts
+const LAST_RELEASE_WITHOUT_UPDATE = "16.0.1";
 
 const args = hideBin(process.argv);
 
@@ -36,7 +36,7 @@ resolve("igniteui-cli", { basedir: process.cwd() }, function (err, res) {
 });
 
 /**
- * Whether `update` runs with the local CLI: a release of at least 16.0.0 that isn't older than the invoked one and supports
+ * Whether `update` runs with the local CLI: a release newer than 16.0.1 that isn't older than the invoked one and supports
  * the running Node.js, unless IG_DISABLE_VERSION_CHECK is 1 or true, or the invoked CLI is a repository build (its
  * TypeScript source is next to it)
  */
@@ -47,7 +47,7 @@ function localRunsUpdate(localVersion, globalVersion, engines) {
 	const semver = require("semver");
 	const node = engines && engines.node;
 	return semver.valid(localVersion) && semver.valid(globalVersion) &&
-		semver.gte(localVersion, RUNNER_MIN_VERSION) && semver.gte(localVersion, globalVersion) &&
+		semver.gt(localVersion, LAST_RELEASE_WITHOUT_UPDATE) && semver.gte(localVersion, globalVersion) &&
 		(!node || semver.satisfies(process.version, node, { includePrerelease: true }));
 }
 

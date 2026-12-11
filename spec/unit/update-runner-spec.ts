@@ -45,7 +45,7 @@ describe("Unit - update runner", () => {
 		expect(fs.statSync(cache, { throwIfNoEntry: false })).toBeUndefined();
 	});
 
-	it("selects only versions of at least 16.0.0 that are newer than the running one, from an array or a single match", () => {
+	it("selects only versions newer than 16.0.1 and than the running one, from an array or a single match", () => {
 		const cases: [string, unknown, string | undefined][] = [
 			["16.0.0", manifests("16.0.0"), undefined],
 			["16.2.1", manifests("16.0.0", "16.2.1"), undefined],
@@ -53,9 +53,10 @@ describe("Unit - update runner", () => {
 			["16.3.0-beta.0", manifests("16.2.1", "16.3.0"), "16.3.0"],
 			["15.8.2", manifests("15.9.0"), undefined],
 			["16.0.0-alpha.0", manifests("16.0.0-alpha.1"), undefined],
-			["16.0.0", manifests("16.0.1", "latest"), "16.0.1"],
-			["16.0.0", manifests("v16.0.1"), "16.0.1"],
-			["16.0.0", { version: "16.0.1" }, "16.0.1"]
+			["16.0.0", manifests("16.0.1"), undefined],
+			["16.0.0", manifests("16.1.0", "latest"), "16.1.0"],
+			["16.0.0", manifests("v16.1.0"), "16.1.0"],
+			["16.0.0", { version: "16.1.0" }, "16.1.0"]
 		];
 		for (const [running, published, runner] of cases) {
 			expect(select(running, published)).withContext(`running ${running}, published ${JSON.stringify(published)}`).toBe(runner);
