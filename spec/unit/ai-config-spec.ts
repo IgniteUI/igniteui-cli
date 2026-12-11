@@ -97,6 +97,38 @@ describe("Unit - ai-config command", () => {
 			expect((config.servers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
 		});
 
+		for (const [description, content] of [
+			["whitespace only", " \n\n"],
+			["comments only", "// todo\n/* nothing yet */\n"],
+			["null", "null\n"]
+		]) {
+			it(`writes a new config when the existing file holds ${description}`, () => {
+				const mockFs = createMockFs(content);
+				App.container.set(FS_TOKEN, mockFs);
+
+				const result = addMcpServers("vscode");
+
+				expect(result).toBe(true);
+				expect(mockFs.writeFile).toHaveBeenCalledWith(".vscode/mcp.json", jasmine.any(String));
+				const config = writtenConfig(mockFs);
+				expect((config.servers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
+				expect((config.servers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
+			});
+
+			it(`writes a new mcpServers config when the existing file holds ${description}`, () => {
+				const mockFs = createMockFs(content);
+				App.container.set(FS_TOKEN, mockFs);
+
+				const result = addMcpServers("cursor");
+
+				expect(result).toBe(true);
+				expect(mockFs.writeFile).toHaveBeenCalledWith(".cursor/mcp.json", jasmine.any(String));
+				const config = writtenConfig(mockFs);
+				expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
+				expect((config.mcpServers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
+			});
+		}
+
 		it("adds missing igniteui-theming server when only igniteui-cli is present", () => {
 			const mockFs = createMockFs(JSON.stringify({
 				servers: { [IGNITEUI_SERVER_KEY]: igniteuiServer }
