@@ -1,4 +1,4 @@
-import { AGENTS_TEMPLATE_FILE, AI_CONFIG_PROJECT_ID, AI_SKILLS_DIR_NAME, App, Framework, Template, Util } from "@igniteui/cli-core";
+import { AGENTS_TEMPLATE_FILE, AI_BUNDLED_SKILL_FILE, AI_CONFIG_PROJECT_ID, AI_SKILL_FILE, AI_SKILLS_DIR_NAME, App, Framework, Template, Util } from "@igniteui/cli-core";
 import {
 	IGNITEUI_REACT_CHARTS_PACKAGE, IGNITEUI_REACT_GAUGES_PACKAGE, IGNITEUI_REACT_GRIDS_PACKAGE, IGNITEUI_REACT_PACKAGE
 } from "../../packages/cli/templates/react/igr-ts/constants";
@@ -97,6 +97,13 @@ describe("React templates", () => {
 			expect(fs.existsSync(path.join(filesDir, AI_SKILLS_DIR_NAME)))
 				.withContext(`Missing ${AI_SKILLS_DIR_NAME}/ in ${filesDir}`)
 				.toBeTrue();
+		});
+
+		it("bundled skills must be stored as SKILL.md.template", () => {
+			const names = (fs.readdirSync(path.join(filesDir, AI_SKILLS_DIR_NAME), { recursive: true }) as string[])
+				.map(f => path.basename(f));
+			expect(names).not.toContain(AI_SKILL_FILE);
+			expect(names).toContain(AI_BUNDLED_SKILL_FILE);
 		});
 	});
 });

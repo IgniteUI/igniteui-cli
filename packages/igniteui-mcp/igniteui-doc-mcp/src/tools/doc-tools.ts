@@ -1,4 +1,7 @@
 import type { DocsProvider } from '../providers/DocsProvider.js';
+import type { ApiDocLoader } from '../lib/api-doc-loader.js';
+import { inferPlatform } from '../lib/import-resolver.js';
+import type { Platform } from '../config/platforms.js';
 import { BLAZOR_DOTNET_GUIDE, SETUP_DOCS, SETUP_MD } from './constants.js';
 
 export const MISSING_FRAMEWORK_MESSAGE =
@@ -30,9 +33,13 @@ const SEARCH_STOPWORDS = new Set([
 
 // Quote a plain term for FTS4, or pass through a prefix query (grid*). Bare
 // asterisks have no prefix and would be an FTS4 syntax error — drop them.
+// A prefix term with anything but word characters is quoted too ("row-edit*"),
+// because unquoted FTS4 reads a leading "-" as NOT and rejects other punctuation.
 function quoteOrPrefixTerm(term: string): string | null {
   if (term.endsWith('*')) {
-    return /[^*]/.test(term) ? term : null;
+    if (/^[\p{L}\p{N}_]+\*$/u.test(term)) return term;
+    const prefix = term.replace(/\*/g, '');
+    return prefix ? `"${prefix}*"` : null;
   }
   return `"${term}"`;
 }
@@ -81,20 +88,22 @@ export function normalizeDocName(name: string): string {
  * Per-framework alias maps: normalized kebab-case name → actual doc key.
  *
  * Covers cases where the doc key cannot be derived mechanically:
- *   - Combo Box overview is keyed as "overview" not "combo" / "combo-box"
+ *   - Combo Box overview is keyed as "combo-overview" not "combo" / "combo-box"
  *   - Combo sub-docs use bare generic names: "features", "templates", "single-selection"
  *   - Grid overview is "grid-grid" or "data-grid", not "grid"
  *   - Several components append "-overview" or "-chart" suffix
  *   - "radio" covers both Radio and Radio Group
  *   - "slider" covers both Slider and Range Slider
+ *
+ * An alias applies only when no doc has the requested name (see resolveDoc), and
+ * every target must name a doc in the bundled database; doc-tools.test.ts checks both.
  */
-const DOC_ALIASES: Record<string, Record<string, string>> = {
+export const DOC_ALIASES: Record<string, Record<string, string>> = {
     react: {
         // Combo Box
-        combo: 'overview',
-        'combo-box': 'overview',
-        combobox: 'overview',
-        'combo-overview': 'overview',
+        combo: 'combo-overview',
+        'combo-box': 'combo-overview',
+        combobox: 'combo-overview',
         'combo-features': 'features',
         'combobox-features': 'features',
         'combo-templates': 'templates',
@@ -112,8 +121,7 @@ const DOC_ALIASES: Record<string, Record<string, string>> = {
         zoomslider: 'zoomslider-overview',
         // Virtualization
         virtualization: 'grid-virtualization',
-        'virtual-scroll': 'grid-virtualization',
-        'virtual-scrolling': 'grid-virtualization',
+        'virtual-scrolling': 'virtual-scroll',
         'grid-performance': 'grid-virtualization',
         // Non-obvious renames
         treemap: 'treemap-chart',
@@ -121,18 +129,18 @@ const DOC_ALIASES: Record<string, Record<string, string>> = {
         'radio-and-radio-group': 'radio',
         'range-slider': 'slider',
         dashboard: 'dashboard-tile',
-        themes: 'themes-overview',
-        theme: 'themes-overview',
+        themes: 'overview',
+        theme: 'overview',
         'geographic-map': 'geo-map',
         'geo-map-overview': 'geo-map',
         'geographic-map-features': 'geo-map',
-        // grids/theming-grid moved under grids/grid/ in igniteui-documentation
-        'theming-grid': 'grid-theming-grid',
+        'theming-grid': 'grid-theming',
     },
     angular: {
         // Combo Box
-        'combo-box': 'combo',
-        combobox: 'combo',
+        combo: 'combo-overview',
+        'combo-box': 'combo-overview',
+        combobox: 'combo-overview',
         // Grid types
         grid: 'grid-grid',
         'hierarchical-grid': 'hierarchicalgrid-hierarchical-grid',
@@ -143,8 +151,7 @@ const DOC_ALIASES: Record<string, Record<string, string>> = {
         zoomslider: 'zoomslider-overview',
         // Virtualization — Angular uses different naming convention (hierarchicalgrid-, treegrid-)
         virtualization: 'grid-virtualization',
-        'virtual-scroll': 'grid-virtualization',
-        'virtual-scrolling': 'grid-virtualization',
+        'virtual-scrolling': 'virtual-scroll',
         'grid-performance': 'grid-virtualization',
         'hierarchical-grid-virtualization': 'hierarchicalgrid-virtualization',
         'tree-grid-virtualization': 'treegrid-virtualization',
@@ -157,16 +164,16 @@ const DOC_ALIASES: Record<string, Record<string, string>> = {
         'igx-for-of': 'for-of',
         // Non-obvious renames
         treemap: 'types-treemap-chart',
-        'radio-group': 'radio-button',
-        'range-slider': 'slider',
+        'radio-group': 'radio',
+        'range-slider': 'slider-slider',
         'geographic-map': 'geo-map',
         'geo-map-overview': 'geo-map',
     },
     webcomponents: {
         // Combo Box
-        combo: 'overview',
-        'combo-box': 'overview',
-        combobox: 'overview',
+        combo: 'combo-overview',
+        'combo-box': 'combo-overview',
+        combobox: 'combo-overview',
         // Grid types
         grid: 'data-grid',
         'hierarchical-grid': 'hierarchical-grid-overview',
@@ -178,8 +185,7 @@ const DOC_ALIASES: Record<string, Record<string, string>> = {
         zoomslider: 'zoomslider-overview',
         // Virtualization
         virtualization: 'grid-virtualization',
-        'virtual-scroll': 'grid-virtualization',
-        'virtual-scrolling': 'grid-virtualization',
+        'virtual-scrolling': 'virtual-scroll',
         'grid-performance': 'grid-virtualization',
         // Non-obvious renames
         treemap: 'treemap-chart',
@@ -187,13 +193,13 @@ const DOC_ALIASES: Record<string, Record<string, string>> = {
         'range-slider': 'slider',
         'geographic-map': 'geo-map',
         'geo-map-overview': 'geo-map',
-        'theming-grid': 'grid-theming-grid',
+        'theming-grid': 'grid-theming',
     },
     blazor: {
         // Combo Box
-        combo: 'overview',
-        'combo-box': 'overview',
-        combobox: 'overview',
+        combo: 'combo-overview',
+        'combo-box': 'combo-overview',
+        combobox: 'combo-overview',
         // Grid types
         grid: 'data-grid',
         'hierarchical-grid': 'hierarchical-grid-overview',
@@ -212,7 +218,7 @@ const DOC_ALIASES: Record<string, Record<string, string>> = {
         'range-slider': 'slider',
         'geographic-map': 'geo-map',
         'geo-map-overview': 'geo-map',
-        'theming-grid': 'grid-theming-grid',
+        'theming-grid': 'grid-theming',
     },
 };
 
@@ -315,7 +321,7 @@ export interface ResolvedDoc {
 
 /**
  * Resolve a caller-supplied doc name to actual doc content for get_doc.
- * Applies normalizeDocName + applyDocAlias, then the Angular compact grid
+ * Tries the normalized name as given, then its alias, then the Angular compact grid
  * prefix rewrite (tree-grid-x → treegrid-x), then a generic grid- prefix
  * fallback for bare feature names (e.g. "sorting" → "grid-sorting").
  * As a last resort, runs a full-text search and serves the top hit — this
@@ -328,8 +334,14 @@ export async function resolveDoc(
   framework: string,
   name: string,
 ): Promise<ResolvedDoc> {
-  const resolvedName = applyDocAlias(framework, normalizeDocName(name.trim()));
-  let { text, found } = await docsProvider.getDoc(framework, resolvedName);
+  const normalizedName = normalizeDocName(name.trim());
+  const aliasedName = applyDocAlias(framework, normalizedName);
+  let resolvedName = normalizedName;
+  let { text, found } = await docsProvider.getDoc(framework, normalizedName);
+  if (!found && aliasedName !== normalizedName) {
+    resolvedName = aliasedName;
+    ({ text, found } = await docsProvider.getDoc(framework, aliasedName));
+  }
   let servedName = resolvedName;
 
   if (!found) {
@@ -428,4 +440,28 @@ export async function buildProjectSetupGuide(
     SETUP_MD[framework] ??
     `No setup guide available for framework: ${framework}`
   );
+}
+
+/**
+ * Adds a `package:` line to a doc's frontmatter naming the package and release
+ * of each component the doc lists, taken from the bundled API reference.
+ * Docs whose components are not in the API reference are returned unchanged.
+ */
+export function addPackageVersions(text: string, framework: Platform, docLoader: ApiDocLoader): string {
+  const frontmatter = text.match(/^---\r?\n[\s\S]*?\r?\n---/)?.[0];
+  const componentLine = frontmatter?.match(/^component:[ \t]*(.+)$/m);
+  if (!componentLine) return text;
+
+  const packages = new Set<string>();
+  // Commas inside generic arguments ("IgbCombo<TValue, TItem>") are part of the name.
+  for (const name of componentLine[1].split(/,(?![^<]*>)/).map(n => n.trim()).filter(Boolean)) {
+    // A doc can list another framework's components: Angular breadcrumbs uses the Igc web components.
+    const entry = docLoader.get(inferPlatform(name) ?? framework, name);
+    for (const pkg of entry ? docLoader.getPackageVersions(entry) : []) packages.add(pkg);
+  }
+  if (packages.size === 0) return text;
+
+  const line = componentLine[0].trimEnd();
+  const eol = frontmatter?.includes('\r\n') ? '\r\n' : '\n';
+  return text.replace(line, () => `${line}${eol}package: ${[...packages].join(', ')}`);
 }

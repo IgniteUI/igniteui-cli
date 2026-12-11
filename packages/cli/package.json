@@ -1,6 +1,6 @@
 {
   "name": "igniteui-cli",
-  "version": "15.9.0",
+  "version": "16.0.1",
   "description": "CLI tool for creating Ignite UI projects",
   "keywords": [
     "CLI",
@@ -66,33 +66,32 @@
     "all": true
   },
   "dependencies": {
-    "@igniteui/angular-templates": "~22.2.1590",
-    "@igniteui/cli-core": "~15.9.0",
-    "@igniteui/mcp-server": "~15.9.0",
+    "@igniteui/angular-templates": "~22.3.1601",
+    "@igniteui/cli-core": "~16.0.1",
+    "@igniteui/mcp-server": "~16.0.1",
     "@inquirer/prompts": "^7.9.0",
     "chalk": "^5.3.0",
     "glob": "^14.0.2",
     "open": "^10.1.0",
     "resolve": "^1.22.8",
-    "semver": "^7.7.2",
+    "semver": "^7.8.5",
     "through2": "^4.0.2",
     "typescript": "~5.5.4",
     "yargs": "^17.7.2"
   },
-  "optionalDependencies": {
-    "@angular-devkit/core": "^22.0.0",
-    "@angular-devkit/schematics": "^22.0.0"
-  },
   "devDependencies": {
+    "@angular-devkit/core": "^22.0.0",
+    "@angular-devkit/schematics": "^22.0.0",
     "@schematics/angular": "^22.0.0",
     "@types/jasmine": "^5.1.4",
     "@types/node": "^22.5.5",
     "@types/resolve": "^1.20.6",
+    "@types/semver": "^7.8.0",
     "@types/yargs": "^17.0.33",
     "browser-sync": "^3.0.3",
     "jasmine": "^5.12.0",
     "jasmine-spec-reporter": "^7.0.0",
-    "nyc": "^17.0.0",
+    "nyc": "^18.0.0",
     "rxjs": "~7.8.1",
     "source-map-support": "^0.5.21",
     "ts-node": "~10.9.2",

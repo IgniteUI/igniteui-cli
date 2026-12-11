@@ -1,5 +1,8 @@
 import * as path from "path";
-import { App, copyAgentInstructionFiles, copyAISkillsToProject, FS_TOKEN, FsFileSystem, getInstructionFilePath, IFileSystem, type SkillsSource, TEMPLATE_MANAGER, Util } from "@igniteui/cli-core";
+import {
+	App, copyAgentInstructionFiles, copyAISkillsToProject, FS_TOKEN, FsFileSystem, getInstructionFilePath, gitTreeSha,
+	IFileSystem, injectGitHubMetadata, readSkillMetadata, resolvePackageGitHubSource, type SkillsSource, TEMPLATE_MANAGER, Util
+} from "@igniteui/cli-core";
 
 function skillsDir(pkgName: string) {
 	return `node_modules/${pkgName}/skills`;
@@ -479,6 +482,73 @@ describe("Unit - copyAISkillsToProject", () => {
 			expect(destFs.writeFile).toHaveBeenCalledWith(".claude/skills/grids/SKILL.md", content);
 		});
 
+		it("should write a bundled SKILL.md.template as SKILL.md", () => {
+			const skillFilePath = path.join(FAKE_SKILLS_ROOT, "grids", "SKILL.md.template");
+			const referencePath = path.join(FAKE_SKILLS_ROOT, "grids", "references", "paging.md");
+			const content = "# Grid skill";
+
+			spySrcFs({
+				glob: spyOn(FsFileSystem.prototype, "glob").and.callFake((dir: string) =>
+					dir === FAKE_SKILLS_ROOT ? [skillFilePath, referencePath] : []
+				),
+				readFile: spyOn(FsFileSystem.prototype, "readFile").and.returnValue(content)
+			});
+
+			const destFs = makeDestFs();
+			App.container.set(FS_TOKEN, destFs);
+			mockTemplateManager([FAKE_TEMPLATE_PATH]);
+
+			const result = copyAISkillsToProject(["claude"], "angular");
+
+			expect(result.details).toEqual([
+				{ path: ".claude/skills/grids/SKILL.md", action: "created" },
+				{ path: ".claude/skills/grids/references/paging.md", action: "created" }
+			]);
+			expect(destFs.writeFile).toHaveBeenCalledWith(".claude/skills/grids/SKILL.md", content);
+		});
+
+		it("should skip a bundled SKILL.md.template when the project's SKILL.md is identical", () => {
+			const skillFilePath = path.join(FAKE_SKILLS_ROOT, "grids", "SKILL.md.template");
+			const content = "# Grid skill";
+
+			spySrcFs({
+				glob: spyOn(FsFileSystem.prototype, "glob").and.callFake((dir: string) =>
+					dir === FAKE_SKILLS_ROOT ? [skillFilePath] : []
+				),
+				readFile: spyOn(FsFileSystem.prototype, "readFile").and.returnValue(content)
+			});
+
+			const destFs = makeDestFs({
+				fileExists: jasmine.createSpy("destFs.fileExists").and.callFake((p: string) =>
+					p === ".claude/skills/grids/SKILL.md"
+				),
+				readFile: jasmine.createSpy("destFs.readFile").and.returnValue(content)
+			});
+			App.container.set(FS_TOKEN, destFs);
+			mockTemplateManager([FAKE_TEMPLATE_PATH]);
+
+			const result = copyAISkillsToProject(["claude"], "angular");
+
+			expect(destFs.writeFile).not.toHaveBeenCalled();
+			expect(result.details).toEqual([{ path: ".claude/skills/grids/SKILL.md", action: "skipped" }]);
+		});
+
+		it("should not rename a SKILL.md.template that comes from a package", () => {
+			const dir = skillsDir("igniteui-angular");
+			const file = skillFile("igniteui-angular", "grids/SKILL.md.template");
+
+			const destFs = makeDestFs({
+				directoryExists: jasmine.createSpy("destFs.directoryExists").and.callFake((p: string) => p === dir),
+				glob: jasmine.createSpy("destFs.glob").and.callFake((d: string) => d === dir ? [file] : []),
+				readFile: jasmine.createSpy("destFs.readFile").and.returnValue("content")
+			});
+			App.container.set(FS_TOKEN, destFs);
+
+			copyAISkillsToProject(["claude"], "angular");
+
+			expect(destFs.writeFile).toHaveBeenCalledWith(".claude/skills/grids/SKILL.md.template", "content");
+		});
+
 		it("should read bundled skill sources from real disk FS even when destFs is virtual", () => {
 			// Simulates the schematics scenario: template files outside the project are read from disk,
 			// destFs (NgTreeFileSystem) writes into the virtual Tree.
@@ -729,6 +799,264 @@ describe("Unit - copyAISkillsToProject sources metadata", () => {
 		const result = copyAISkillsToProject(["claude"], "angular");
 
 		expect(result.sources).toEqual([]);
+	});
+});
+
+describe("Unit - copyAISkillsToProject gh skill tracking", () => {
+	const SKILL = "---\nname: igniteui-x-grids\ndescription: Grids\n---\n# Grids\n";
+	const SHA = "48e0858ca8dc08c82a020fe6b5b4fe5be0f71fb4";
+
+	/** In-memory project FS; writes are visible to later reads */
+	function memoryFs(files: { [filePath: string]: string }): IFileSystem & { files: { [filePath: string]: string } } {
+		return {
+			files,
+			fileExists: (p: string) => p in files,
+			readFile: (p: string) => {
+				if (!(p in files)) {
+					throw new Error(`ENOENT: ${p}`);
+				}
+				return files[p];
+			},
+			writeFile: jasmine.createSpy("writeFile").and.callFake((p: string, text: string) => { files[p] = text; }),
+			directoryExists: (p: string) => Object.keys(files).some(f => f.startsWith(`${p}/`)),
+			glob: (dir: string) => Object.keys(files).filter(f => f.startsWith(`${dir}/`))
+		} as any;
+	}
+
+	function packageFiles(pkg: string, version: string | null) {
+		const root = `node_modules/${pkg}`;
+		return {
+			...(version ? { [`${root}/package.json`]: JSON.stringify({ name: pkg, version }) } : {}),
+			[`${root}/skills/README.md`]: "# Skills\n",
+			[`${root}/skills/igniteui-x-grids/SKILL.md`]: SKILL,
+			[`${root}/skills/igniteui-x-grids/references/paging.md`]: "# Paging\n"
+		};
+	}
+
+	const TEMPLATE = "/tpl/files";
+	const BUNDLED_ROOT = path.join(TEMPLATE, "skills");
+	function bundledFiles(record: object | null) {
+		const files: { [filePath: string]: string } = {
+			[path.join(BUNDLED_ROOT, "README.md")]: "# Skills\n",
+			[path.join(BUNDLED_ROOT, "igniteui-x-grids", "SKILL.md.template")]: SKILL,
+			[path.join(BUNDLED_ROOT, "igniteui-x-grids", "references", "paging.md")]: "# Paging\n",
+			[path.join(BUNDLED_ROOT, "igniteui-x-theming", "SKILL.md.template")]: SKILL.replace(/grids/gi, "theming")
+		};
+		if (record) {
+			files[path.join(TEMPLATE, "skills-source.json")] = JSON.stringify(record);
+		}
+		spyOn(FsFileSystem.prototype, "glob").and.callFake((dir: string) =>
+			Object.keys(files).filter(f => f.startsWith(dir + path.sep)));
+		spyOn(FsFileSystem.prototype, "readFile").and.callFake(((p: string) => {
+			if (!(p in files)) {
+				throw new Error(`ENOENT: ${p}`);
+			}
+			return files[p];
+		}) as any);
+		mockTemplateManager([TEMPLATE]);
+	}
+	const RECORD = {
+		repo: "https://github.com/IgniteUI/igniteui-blazor",
+		ref: "refs/tags/1.0.1",
+		commit: SHA,
+		skills: { "igniteui-x-grids": SHA, "igniteui-x-theming": SHA }
+	};
+
+	it("adds pinned metadata to a package skill and leaves other files as they are", () => {
+		const fs = memoryFs(packageFiles("igniteui-angular", "22.3.1"));
+		App.container.set(FS_TOKEN, fs);
+
+		const result = copyAISkillsToProject(["claude"], "angular");
+
+		const treeSha = gitTreeSha(fs, "node_modules/igniteui-angular/skills/igniteui-x-grids");
+		expect(readSkillMetadata(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"])).toEqual({
+			"github-path": "skills/igniteui-x-grids",
+			"github-pinned": "22.3.1",
+			"github-ref": resolvePackageGitHubSource("igniteui-angular", "22.3.1")!.ref,
+			"github-repo": "https://github.com/IgniteUI/igniteui-angular",
+			"github-tree-sha": treeSha!,
+			"managed-by": "igniteui-cli"
+		});
+		expect(fs.files[".claude/skills/README.md"]).toBe("# Skills\n");
+		expect(fs.files[".claude/skills/igniteui-x-grids/references/paging.md"]).toBe("# Paging\n");
+		expect(result.sources[0].github).toEqual(resolvePackageGitHubSource("igniteui-angular", "22.3.1")!);
+		expect(result.untracked).toEqual([]);
+	});
+
+	it("writes the same metadata for every agent and reports a second run as skipped", () => {
+		const fs = memoryFs(packageFiles("igniteui-react", "19.11.0"));
+		App.container.set(FS_TOKEN, fs);
+
+		copyAISkillsToProject(["claude", "cursor"], "react");
+		expect(fs.files[".cursor/skills/igniteui-x-grids/SKILL.md"]).toBe(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"]);
+
+		(fs.writeFile as jasmine.Spy).calls.reset();
+		const second = copyAISkillsToProject(["claude", "cursor"], "react");
+		expect(fs.writeFile).not.toHaveBeenCalled();
+		expect(second.found).toBe(6);
+		expect(second.skipped).toBe(6);
+	});
+
+	it("copies a package skill unchanged when the package version is unknown", () => {
+		const fs = memoryFs(packageFiles("igniteui-angular", null));
+		App.container.set(FS_TOKEN, fs);
+
+		const result = copyAISkillsToProject(["claude"], "angular");
+
+		expect(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"]).toBe(SKILL);
+		expect(result.sources[0].github).toBeUndefined();
+	});
+
+	it("copies a skill unchanged and reports it when its frontmatter cannot be extended", () => {
+		const files = packageFiles("igniteui-angular", "22.3.1");
+		files["node_modules/igniteui-angular/skills/igniteui-x-grids/SKILL.md"] = "# No frontmatter\n";
+		const fs = memoryFs(files);
+		App.container.set(FS_TOKEN, fs);
+
+		const result = copyAISkillsToProject(["claude"], "angular");
+
+		expect(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"]).toBe("# No frontmatter\n");
+		expect(result.untracked).toEqual(["igniteui-x-grids/SKILL.md"]);
+	});
+
+	it("overwrites a package skill that gh skill updated", () => {
+		const ghManaged = injectGitHubMetadata(SKILL, {
+			repo: "https://github.com/IgniteUI/igniteui-angular", path: "skills/igniteui-x-grids",
+			ref: "refs/tags/23.0.0", treeSha: SHA
+		})!;
+		const fs = memoryFs({
+			...packageFiles("igniteui-angular", "22.3.1"),
+			".claude/skills/igniteui-x-grids/SKILL.md": ghManaged
+		});
+		App.container.set(FS_TOKEN, fs);
+
+		const result = copyAISkillsToProject(["claude"], "angular");
+
+		expect(readSkillMetadata(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"])["github-pinned"]).toBe("22.3.1");
+		expect(result.managedExternally).toEqual([]);
+		expect(result.replacedExternally).toEqual([".claude/skills/igniteui-x-grids"]);
+	});
+
+	it("does not report a package skill the CLI wrote earlier as replaced", () => {
+		const fs = memoryFs(packageFiles("igniteui-angular", "22.3.1"));
+		App.container.set(FS_TOKEN, fs);
+		copyAISkillsToProject(["claude"], "angular");
+		// a newer package version rewrites the folder
+		fs.files["node_modules/igniteui-angular/package.json"] = JSON.stringify({ name: "igniteui-angular", version: "22.3.2" });
+
+		const result = copyAISkillsToProject(["claude"], "angular");
+
+		expect(readSkillMetadata(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"])["github-pinned"]).toBe("22.3.2");
+		expect(result.replacedExternally).toEqual([]);
+	});
+
+	it("adds unpinned metadata and the CLI marker to bundled skills from the source record", () => {
+		bundledFiles(RECORD);
+		const fs = memoryFs({});
+		App.container.set(FS_TOKEN, fs);
+
+		const result = copyAISkillsToProject(["claude"], "blazor");
+
+		expect(readSkillMetadata(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"])).toEqual({
+			"github-path": "skills/igniteui-x-grids",
+			"github-ref": RECORD.ref,
+			"github-repo": RECORD.repo,
+			"github-tree-sha": SHA,
+			"managed-by": "igniteui-cli"
+		});
+		expect(fs.files[".claude/skills/README.md"]).toBe("# Skills\n");
+		expect(result.sources[0].github).toEqual({ repo: RECORD.repo, ref: RECORD.ref, treeShas: RECORD.skills });
+	});
+
+	it("copies bundled skills unchanged without a source record", () => {
+		bundledFiles(null);
+		const fs = memoryFs({});
+		App.container.set(FS_TOKEN, fs);
+
+		const result = copyAISkillsToProject(["claude"], "blazor");
+
+		expect(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"]).toBe(SKILL);
+		expect(result.sources[0].github).toBeUndefined();
+		expect(result.untracked).toEqual([]);
+	});
+
+	it("copies a bundled skill unchanged when the record has no tree SHA for it", () => {
+		bundledFiles({ ...RECORD, skills: { "igniteui-x-theming": SHA } });
+		const fs = memoryFs({});
+		App.container.set(FS_TOKEN, fs);
+
+		const result = copyAISkillsToProject(["claude"], "blazor");
+
+		expect(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"]).toBe(SKILL);
+		expect(readSkillMetadata(fs.files[".claude/skills/igniteui-x-theming/SKILL.md"])["github-tree-sha"]).toBe(SHA);
+		expect(result.untracked).toEqual(["igniteui-x-grids/SKILL.md"]);
+	});
+
+	it("leaves a bundled skill folder that gh skill updated as it is, including its other files", () => {
+		bundledFiles(RECORD);
+		const ghManaged = injectGitHubMetadata(SKILL + "newer\n", {
+			repo: RECORD.repo, path: "skills/igniteui-x-grids", ref: "refs/tags/1.1.0", treeSha: SHA
+		})!;
+		const fs = memoryFs({
+			".claude/skills/igniteui-x-grids/SKILL.md": ghManaged,
+			".claude/skills/igniteui-x-grids/references/paging.md": "# Paging, newer\n"
+		});
+		App.container.set(FS_TOKEN, fs);
+
+		const result = copyAISkillsToProject(["claude", "generic"], "blazor");
+
+		expect(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"]).toBe(ghManaged);
+		expect(fs.files[".claude/skills/igniteui-x-grids/references/paging.md"]).toBe("# Paging, newer\n");
+		expect(result.managedExternally).toEqual([".claude/skills/igniteui-x-grids"]);
+		// the other skill, the top-level file and the other agent's folder are still written
+		expect(result.details.map(d => d.path).sort()).toEqual([
+			".agents/skills/README.md",
+			".agents/skills/igniteui-x-grids/SKILL.md",
+			".agents/skills/igniteui-x-grids/references/paging.md",
+			".agents/skills/igniteui-x-theming/SKILL.md",
+			".claude/skills/README.md",
+			".claude/skills/igniteui-x-theming/SKILL.md"
+		]);
+		expect(result.found).toBe(8);
+		expect(result.skipped).toBe(0);
+	});
+
+	it("overwrites a bundled skill folder that the CLI wrote earlier", () => {
+		bundledFiles(RECORD);
+		const fs = memoryFs({});
+		App.container.set(FS_TOKEN, fs);
+		copyAISkillsToProject(["claude"], "blazor");
+		fs.files[".claude/skills/igniteui-x-grids/references/paging.md"] = "# Paging, older\n";
+
+		const result = copyAISkillsToProject(["claude"], "blazor");
+
+		expect(fs.files[".claude/skills/igniteui-x-grids/references/paging.md"]).toBe("# Paging\n");
+		expect(result.managedExternally).toEqual([]);
+		expect(result.details.filter(d => d.action === "updated").map(d => d.path))
+			.toEqual([".claude/skills/igniteui-x-grids/references/paging.md"]);
+	});
+
+	it("replaces a package skill the CLI wrote earlier when a later run falls back to the bundled skills", () => {
+		const fs = memoryFs(packageFiles("igniteui-angular", "22.3.1"));
+		App.container.set(FS_TOKEN, fs);
+		copyAISkillsToProject(["claude"], "angular");
+		expect(readSkillMetadata(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"])["github-pinned"]).toBe("22.3.1");
+
+		// the package is gone, e.g. node_modules was removed
+		Object.keys(fs.files).filter(f => f.startsWith("node_modules/")).forEach(f => delete fs.files[f]);
+		bundledFiles(RECORD);
+
+		const result = copyAISkillsToProject(["claude"], "angular");
+
+		expect(result.sources[0].type).toBe("bundled");
+		expect(result.managedExternally).toEqual([]);
+		expect(readSkillMetadata(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"])).toEqual({
+			"github-path": "skills/igniteui-x-grids",
+			"github-ref": RECORD.ref,
+			"github-repo": RECORD.repo,
+			"github-tree-sha": SHA,
+			"managed-by": "igniteui-cli"
+		});
 	});
 });
 

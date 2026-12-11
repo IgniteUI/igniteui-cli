@@ -76,6 +76,7 @@ The server exposes six core tools built using the `@modelcontextprotocol/sdk` an
 - On HTTP 404: does **not** throw or propagate an exception — returns a structured MCP tool-level error response (see Error Response Contract below)
 - On any other HTTP error status: throws, which the MCP transport surfaces as an unhandled tool error
 - In local mode, successful responses reconstruct YAML frontmatter including `component`, `toc_name`, `keywords`, `summary`, and `premium` when present
+- In local mode, adds a `package` line after `component` with the package and version of the doc's components in the bundled API reference (e.g. `package: igniteui-react-grids@19.9`); omitted when none of them is in the API reference. Remote-mode responses carry no `package` line, because the backend returns the doc body without frontmatter
 
 **Schema**:
 - `framework`: Enum (angular|react|blazor|webcomponents) — required
@@ -157,7 +158,7 @@ Doc "<name>" not found for framework "<framework>". Use list_components to see a
 - Output is text, not structured JSON
 - Returns an empty-query message immediately if the input is blank
 
-**Return**: Up to 10 ranked text results. Use the exact `component` name and `platform` from a result to call `get_api_reference`.
+**Return**: Up to 10 ranked text results, each tagged with the package and version it describes (e.g. `igniteui-react-grids@19.9`). Use the exact `component` name and `platform` from a result to call `get_api_reference`.
 
 ### **get_api_reference**
 **Purpose**: Retrieve the full API reference for one Ignite UI component or class. Supports Angular, React, Web Components, and Blazor. Component name matching is case-insensitive.
@@ -165,15 +166,18 @@ Doc "<name>" not found for framework "<framework>". Use list_components to see a
 **Logic**:
 - Requires the exact component name (obtained from user code or an `search_api` result)
 - Accepts an optional `section` parameter to retrieve a subset of the API and reduce response size
-- Returns `isError: true` with a prompt to use `search_api` if the component is not found
+- Accepts an optional `member` parameter to return a single property, method or event line; the lookup also covers the component's base types, so inherited members are found, and it takes precedence over `section`
+- A full entry lists the members the type declares itself; when it inherits more, the entry has an `Extends:` line and ends with a note naming the base types that hold the rest
+- Returns `isError: true` with a prompt to use `search_api` if the component is not found, or if `member` is not found on the component or its base types
 - If an exact case-sensitive match is not found, performs a case-insensitive lookup within the selected platform before returning an error
 
 **Schema**:
 - `component`: String — exact component or class name; max 128 characters — required
 - `platform`: Enum (angular|react|webcomponents|blazor) — required
 - `section`: Enum (all|properties|methods|events) — optional; defaults to `all`
+- `member`: String — property, method or event name; max 128 characters — optional
 
-**Return**: Formatted Markdown for the requested API entry. The full entry (`section="all"`) includes the class/interface summary, properties with types and descriptions, methods with signatures, and events.
+**Return**: A `Package: <name>@<version>` line naming the release the entry was read from, an `Also in:` line when other packages ship the same name (their definition can differ), then formatted Markdown for the requested API entry. The full entry (`section="all"`) includes the class/interface summary, properties with types and descriptions, methods with signatures, and events.
 
 #### Error Response Contract
 

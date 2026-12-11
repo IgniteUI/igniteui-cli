@@ -2,9 +2,18 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { ApiDocLoader } from '../lib/api-doc-loader.js';
 import { searchApiDocs, extractSection, extractMember } from '../lib/api-doc-search.js';
 import type { ImportResolver, ResolvedImport } from '../lib/import-resolver.js';
+import type { DocEntry } from '../lib/types/docs.types.js';
 import type { GetApiReferenceParams, ResolveImportParams, SearchApiParams } from './schemas.js';
 import { getPlatformConfig, PLATFORMS, type Platform } from '../config/platforms.js';
 import { findDeprecation, formatDeprecationNotice, withDeprecationNotices, type Deprecation } from '../config/deprecations.js';
+
+// Answers look the same for every release, so each one names the release it describes.
+function withPackage(docLoader: ApiDocLoader, entry: DocEntry, text: string): string {
+  const [source, ...others] = docLoader.getPackageVersions(entry);
+  if (!source) return text;
+  const alsoIn = others.length > 0 ? `\nAlso in: ${others.join(', ')} (the entry there can differ)` : '';
+  return `Package: ${source}${alsoIn}\n\n${text}`;
+}
 
 export function createGetApiReferenceHandler(docLoader: ApiDocLoader) {
   return async (params: GetApiReferenceParams): Promise<CallToolResult> => {
@@ -21,6 +30,23 @@ export function createGetApiReferenceHandler(docLoader: ApiDocLoader) {
         const tail = rest.join('#').trim();
         if (tail) member = tail;
       }
+    }
+
+    // Agents also write the member the way code does: "IgxGridComponent.allowFiltering".
+    // Split only when the whole string is not an entry and the part before the last dot is one.
+    const dot = component.lastIndexOf('.');
+    if (dot > 0 && !docLoader.get(platform, component)) {
+      const owner = component.slice(0, dot).trim();
+      const tail = component.slice(dot + 1).trim();
+      if (tail && (docLoader.get(platform, owner) || findDeprecation(platform, owner))) {
+        component = owner;
+        if (!member) member = tail;
+      }
+    }
+
+    // The same habit in `member`: an owner prefix ("IgxGridComponent.data") or call parentheses ("groupBy()").
+    if (member) {
+      member = member.replace(/\(.*\)$/, '').split('.').pop()?.trim() || undefined;
     }
 
     // Agents that read `member` as required send placeholders like "*" or ".*"
@@ -62,32 +88,50 @@ export function createGetApiReferenceHandler(docLoader: ApiDocLoader) {
       };
     }
 
+    // An entry leaves the members its documented base types declare to their entries.
+    const bases = docLoader.getBases(entry);
+    const baseNames = bases.map(b => b.component).join(', ');
+
     // Member-targeted lookup takes precedence over section.
     if (member) {
       const match = extractMember(content, member);
       if (match) {
         const text = `${entry.component}.${match.name} (${match.section}):\n${match.line}`;
-        return { content: [{ type: "text", text }] };
+        return { content: [{ type: "text", text: withPackage(docLoader, entry, text) }] };
       }
+      for (const base of bases) {
+        const inherited = base.content ? extractMember(base.content, member) : null;
+        if (inherited) {
+          const text = `${entry.component}.${inherited.name} (${inherited.section}, inherited from ${base.component}):\n${inherited.line}`;
+          return { content: [{ type: "text", text: withPackage(docLoader, entry, text) }] };
+        }
+      }
+      const searched = bases.length > 0 ? ` or its base types (${baseNames})` : '';
       return {
         content: [{
           type: "text",
-          text: `Member "${member}" not found on ${entry.component}. Use search_api or call get_api_reference without "member" to see the full entry.`
+          text: `Member "${member}" not found on ${entry.component}${searched}. Use search_api or call get_api_reference without "member" to see the full entry.`
         }],
         isError: true,
       };
     }
+
+    const inheritedNote = bases.length > 0
+      ? `\n\nInherited members are not listed above. They are in: ${baseNames}. ` +
+        `Call get_api_reference for one of those, or pass member="<name>" with component "${entry.component}" to look a member up through all of them.`
+      : '';
 
     // Extract specific section if requested
     if (section !== 'all') {
       const extracted = extractSection(content, section);
       if (extracted) {
         const header = `# ${entry.component} (${entry.platform}) - ${section}\n\n`;
-        return { content: [{ type: "text", text: header + extracted }] };
+        return { content: [{ type: "text", text: withPackage(docLoader, entry, header + extracted + inheritedNote) }] };
       }
     }
 
-    return { content: [{ type: "text", text: content }] };
+    const full = inheritedNote ? content.trimEnd() + inheritedNote : content;
+    return { content: [{ type: "text", text: withPackage(docLoader, entry, full) }] };
   };
 }
 
@@ -111,10 +155,13 @@ export function createSearchApiHandler(docLoader: ApiDocLoader) {
     const lines = hits.map(h => {
       const platformTag = `[${h.entry.platform}]`;
       const typeTag = `[${h.entry.type}]`;
+      const [source, ...others] = docLoader.getPackageVersions(h.entry);
+      const alsoIn = others.length > 0 ? `; also in ${others.join(', ')}` : "";
+      const pkgTag = source ? ` [${source}${alsoIn}]` : "";
       const kwTag = h.entry.keywords.length
         ? `\nKeywords: ${h.entry.keywords.join(", ")}`
         : "";
-      return `**${h.entry.component}** ${platformTag} ${typeTag} (${h.matches} matches)${kwTag}\n${h.excerpt}`;
+      return `**${h.entry.component}** ${platformTag} ${typeTag}${pkgTag} (${h.matches} matches)${kwTag}\n${h.excerpt}`;
     });
 
     const frameworks = new Set(hits.map(h => h.entry.platform));

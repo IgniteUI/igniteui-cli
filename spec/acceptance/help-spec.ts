@@ -24,13 +24,14 @@ describe("Help command", () => {
 		ig start                  Starts the project
 		ig generate               Generates custom templates (see subcommands) [aliases: g]
 		ig config                 Gets, sets or adds a configuration property (see subcommands)
-		ig doc [term]             Opens the Infragistics search for the given term
+		ig doc [term]             Searches the Ignite UI docs for the given term
 		ig test                   Executes project tests
 		ig list                   Lists frameworks, project templates and component templates [aliases: l]
 		ig upgrade-packages       Switches trial Ignite UI packages to their licensed equivalents [aliases: upgrade]
 		ig update [packages..]    Updates packages and runs their migrations
 		ig mcp                    Starts the Ignite UI MCP server for AI assistant integration
 		ig ai-config              Configures Ignite UI AI tooling (MCP servers, AI coding skills and instructions)
+		ig doctor                 Checks the environment and the current project for common problems
 
 	    Options:
 		-v, --version  Show current Ignite UI CLI version                    [boolean]
@@ -194,6 +195,15 @@ describe("Help command", () => {
 		const originalNewHelpText: string = `
 		Positionals:
 		term  Term to search for                                              [string]
+
+		Options:
+		-v, --version    Show current Ignite UI CLI version                  [boolean]
+		-h, --help       Show help                                           [boolean]
+		-o, --open       Open the Infragistics website search in the browser [boolean]
+			--read       Print a doc by the name listed in the search results [string]
+		-f, --framework  Framework docs to search (detected from the project by default)
+			[string] [choices: "angular", "react", "webcomponents", "blazor"]
+			--limit      Number of results to print, up to 20   [number] [default: 10]
 		`;
 
 		const replacedNewHelpText: string = originalNewHelpText.replace(/\s/g, "");
@@ -283,6 +293,7 @@ describe("Help command", () => {
 		  Without packages, lists the available updates of the packages that support ig update, changing nothing.
 		  With packages, updates them with their package group and the peer dependencies they need, installs,
 		  then runs the migrations they declare in "ig-update".
+		  Ignite UI packages are updated one major version at a time, like Angular's packages with ng update.
 		  With --migrate-only or --name, runs the migrations an installed package declares in "ig-update".
 		Angular:
 		  Runs the project's ng update. Without packages, it lists the available updates; with packages,

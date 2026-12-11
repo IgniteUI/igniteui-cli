@@ -54,6 +54,8 @@ This monorepo contains several packages that combine into the `igniteui-cli`:
 	* [Adding components](#adding-components)
   * [Build and run](#build-and-run)
   * [Update packages](#update-packages)
+  * [Search the docs](#search-the-docs)
+  * [Check your setup](#check-your-setup)
 * [Configure AI Tooling](#configure-ai-tooling)
 * [MCP Server](#mcp-server)
   * [Using with AI Assistants](#using-with-ai-assistants)
@@ -162,6 +164,24 @@ In Angular projects, `ig update` runs the project's `ng update` with the given p
 
 Run `ig update --help` for all options, including `--migrate-only` and `--name` to run migrations without changing versions. `ig update` changes package versions; to switch trial Ignite UI packages to their licensed equivalents, use `ig upgrade-packages`.
 
+### Search the docs
+`ig doc` searches the documentation bundled with the CLI and prints the results in the terminal. The framework is detected from the current project; pass `-f` outside a project.
+```bash
+ig doc "row editing"                 # ranked results with the name of each doc
+ig doc --read grid-row-editing       # print one doc by the name from the results
+ig doc "row editing" -f react --limit 5
+ig doc grid --open                   # search infragistics.com in the browser instead
+```
+The bundled docs cover Angular, React, Web Components and Blazor. For jQuery use `--open`.
+
+### Check your setup
+`ig doctor` checks the environment (Node.js, npm, git, CLI version), the current project (CLI config, installed Ignite UI packages and their versions against the latest on npm, trial and licensed packages mixed together, Angular version match), the licensed `@infragistics` feed, and the AI setup written by `ig ai-config`. It changes nothing, prints a fix hint next to each warning or failure, and exits with code 1 when a check fails.
+```bash
+ig doctor
+ig doctor --offline    # skip the checks that need the network
+ig doctor --json       # machine-readable results
+```
+
 ## Configure AI Tooling
 
 Ignite UI provides rich [AI assisted development toolchain](https://www.infragistics.com/ai-assisted-app-development). To configure Ignite UI AI tooling — MCP servers and AI coding skills — run:
@@ -182,7 +202,14 @@ ig ai-config --agents claude copilot generic --assistants vscode cursor
 
 This creates or updates the assistant-specific MCP config file (e.g. `.mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json`) with entries for the [Ignite UI MCP](#mcp-server) and `igniteui-theming` MCP servers (existing servers are preserved), copies AI coding skill files from installed Ignite UI packages, and generates agent-specific instruction files (e.g. `CLAUDE.md`, `AGENTS.md`).
 
-The `ig new` command also prompts for AI tool configuration as part of project creation.
+The skills carry the metadata that [`gh skill`](https://cli.github.com/manual/gh_skill) (GitHub CLI) tracks installed skills by, so `gh skill list` shows the Ignite UI repository each one comes from:
+
+- **Skills from an installed Ignite UI package** (Angular, React, Web Components) are tracked and pinned to your installed Ignite UI version, because they describe that version. `gh skill update` skips them. To move them, update the package and run `ig ai-config` again, or run `gh skill update --unpin`. `ig ai-config` always writes the installed package's skills, also over ones updated through `gh`, and lists the skill folders it replaced that way.
+- **Skills bundled with the CLI** (Blazor, or a project where no installed package ships skills) are tracked and not pinned: `gh skill update` moves them to the framework repository's latest release. `ig ai-config` leaves a skill folder that `gh` installed or updated as it is and lists it in its output. To get the CLI's copy back, delete the skill folder and run `ig ai-config` again.
+
+In a project, `gh skill` looks in `.agents/skills`, `.claude/skills` and `.junie/skills`. For the other agent folders pass the folder, e.g. `gh skill update --dir .cursor/skills`; `ig ai-config` prints the command when it writes there. Skills from other packages, or without a `SKILL.md` frontmatter, are copied without this metadata.
+
+The `ig new` command also prompts for AI tool configuration as part of project creation. React and Web Components projects get their skills after the packages are installed, so they come from the installed package; with `--skip-install` the bundled skills are used.
 
 ## MCP Server
 
@@ -260,7 +287,7 @@ See the [Contribution guide](https://github.com/IgniteUI/igniteui-cli/blob/maste
 #### Template smoke test
 
 `scripts/smoke-test.sh` drives the locally built CLI end to end: it scaffolds a project, adds
-every component template into it, installs, and builds. The Jasmine specs under `spec/` stub out
+every component template into it, installs, runs `ig doctor`, and builds. The Jasmine specs under `spec/` stub out
 `PackageManager.installPackages`, so they verify that files land on disk but never that the result
 installs or compiles — this script covers that gap.
 
@@ -350,7 +377,7 @@ The CLI does not bundle the MCP server: `igniteui-cli` depends on `@igniteui/mcp
 
 ```bash
 npm ci
-npm run build-pack   # production build of every package, MCP server included; also refreshes the ai-config skills from the doc submodules
+npm run build-pack   # production build of every package, MCP server included; also refreshes the ai-config skills from each framework repo's latest release (checked out in the doc submodules)
 ```
 
 `npm pack` in `packages/cli/` and in `packages/igniteui-mcp/igniteui-doc-mcp/` then produces the two tarballs; the MCP one contains the documentation database and the API reference data.

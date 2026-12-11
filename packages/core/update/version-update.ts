@@ -59,6 +59,8 @@ export interface AvailableUpdate {
 	name: string;
 	baseline: string;
 	latest: string;
+	/** Major to update to first, when `latest` is more than one released major ahead (Ignite UI packages only) */
+	major?: number;
 }
 
 type Requirement = { range: string; peer: boolean; group?: boolean };
@@ -251,6 +253,19 @@ export function getUpdatePlan({ requests, force = false, verbose = false }:
 		}
 	}
 	settleTargets(updates, lines, published, fixed, unplanned, force);
+	for (const update of updates.filter(u => UPDATABLE_PACKAGES.has(u.name))) {
+		// a conflicted package is checked at its newest version, so --force isn't suggested for a major it can't skip
+		const target = update.target ?? lines.get(update)![0].version;
+		const major = intermediateMajor(published.get(update.name)!, update.baseline!, target);
+		if (major !== undefined) {
+			update.conflict = `updating multiple major versions at once is not supported (${update.baseline} -> ${target}). ` +
+				`Update one major version at a time: run "ig update ${update.name}@${major}" to update to the latest ${major}.x version`;
+			update.target = update.manifest = update.newRange = update.overridable = undefined;
+			for (const other of updates) {
+				other.forced = other.nested = undefined;
+			}
+		}
+	}
 	for (const update of updates.filter(u => u.target && u.target !== lines.get(u)![0].version)) {
 		update.newest = lines.get(update)![0].version;
 		update.heldBackBy = heldBackBy(update, updates, lines, fixed, unneeded);
@@ -293,12 +308,12 @@ export async function discoverUpdates(verbose = false): Promise<{ updates: Avail
 	}
 
 	const checked = candidates.filter(c => !c.skipped);
-	const latest: (PackageManifest | Error)[] = [];
+	const latest: (PackageManifest & { versions?: string | string[] } | Error)[] = [];
 	let next = 0;
 	await Promise.all(Array.from({ length: Math.min(8, checked.length) }, async () => {
 		while (next < checked.length) {
 			const i = next++;
-			latest[i] = await npmViewAsync(`${checked[i].name}@latest`, ["version", "ig-update"], verbose)
+			latest[i] = await npmViewAsync(`${checked[i].name}@latest`, ["version", "ig-update", "versions"], verbose)
 				.then(m => typeof m === "string" ? { version: m } : m, (error: Error) => error);
 		}
 	}));
@@ -314,7 +329,8 @@ export async function discoverUpdates(verbose = false): Promise<{ updates: Avail
 		} else if (semver.gt(manifest.version, baseline!) && !listed.has(name) &&
 			(manifest["ig-update"] || UPDATABLE_PACKAGES.has(name))) {
 			groupOf(name, manifest).forEach(member => listed.add(member));
-			updates.push({ name, baseline: baseline!, latest: manifest.version });
+			const major = UPDATABLE_PACKAGES.has(name) ? intermediateMajor(([] as string[]).concat(manifest.versions ?? []), baseline!, manifest.version) : undefined;
+			updates.push({ name, baseline: baseline!, latest: manifest.version, ...major === undefined ? {} : { major } });
 		}
 	});
 	return { updates: updates.sort((a, b) => a.name.localeCompare(b.name)), failures };
@@ -531,6 +547,12 @@ function groupOf(name: string, manifest: PackageManifest): string[] {
 	}
 	const members = metadata ? Object.keys(metadata) : UPDATE_GROUPS.find(group => group.flatMap(withCounterpart).includes(name)) ?? [];
 	return members.flatMap(withCounterpart);
+}
+
+/** The lowest major with a stable release between the majors of `from` and `to` */
+function intermediateMajor(versions: string[], from: string, to: string): number | undefined {
+	const version = semver.minSatisfying(versions, `>=${semver.major(from) + 1} <${semver.major(to)}`);
+	return version ? semver.major(version) : undefined;
 }
 
 function rangeOperator(declared: string): string {
