@@ -1,5 +1,5 @@
 import {
-	AI_AGENT_CHOICES, AI_ASSISTANT_CHOICES, AI_ASSISTANT_MCP_CONFIGS, AIAgentTarget, AiCodingAssistant, App, Config,
+	AI_AGENT_PROMPT_CHOICES, AI_ASSISTANT_CHOICES, AI_ASSISTANT_MCP_CONFIGS, AIAgentTarget, AiCodingAssistant, App, Config,
 	getInstructionFilePath, GoogleAnalytics, inquirerWrapperTesting, PackageManager, ProjectConfig, Util
 } from "@igniteui/cli-core";
 import * as fs from "fs";
@@ -19,7 +19,7 @@ interface AiChoice { agents: string[]; assistants: string[]; }
 const AI_ROTATION: AiChoice[] = [
 	{ agents: ["none"], assistants: ["none"] },
 	{ agents: ["generic", "claude"], assistants: ["generic"] },
-	{ agents: [...AI_AGENT_CHOICES], assistants: [...AI_ASSISTANT_CHOICES] },
+	{ agents: [...AI_AGENT_PROMPT_CHOICES], assistants: [...AI_ASSISTANT_CHOICES] },
 	{ agents: ["copilot"], assistants: ["junie"] }
 ];
 

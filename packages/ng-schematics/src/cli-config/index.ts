@@ -125,8 +125,9 @@ function aiConfig({ init, agents, assistants }: { init: boolean; agents: AIAgent
 		if (init) {
 			appInit(tree);
 		}
-		copyAISkillsToProject(agents, "angular");
-		copyAgentInstructionFiles(agents, "angular");
+		const skills = copyAISkillsToProject(agents, "angular");
+		const instructions = copyAgentInstructionFiles(agents, "angular");
+		[...skills.notes ?? [], ...instructions.notes ?? []].forEach(note => context.logger.info(note));
 
 		const angularCliServer: Record<string, McpServerEntry> = {
 			"angular-cli": {

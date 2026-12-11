@@ -1,9 +1,9 @@
-import { AI_AGENT_CHOICES, AIAgentTarget, type AiCodingAssistantOption, App, type BaseTemplateManager, GoogleAnalytics, PackageManager, ProjectConfig, ProjectLibrary, TEMPLATE_MANAGER, Util } from "@igniteui/cli-core";
+import { AIAgentTarget, type AiCodingAssistantOption, App, type BaseTemplateManager, GoogleAnalytics, PackageManager, ProjectConfig, ProjectLibrary, TEMPLATE_MANAGER, Util } from "@igniteui/cli-core";
 import * as path from "path";
 import { PromptSession } from "./../PromptSession";
 import { NewCommandType, PositionalArgs } from "./types";
 import { ArgumentsCamelCase, Choices } from "yargs";
-import { AI_ASSISTANT_OPTION_CHOICES, configure, configureSkills } from "./ai-config";
+import { AI_AGENT_OPTION_CHOICES, AI_ASSISTANT_OPTION_CHOICES, configure, configureSkills } from "./ai-config";
 
 // explicit typing because `type: "string"` will be inferred as `type: string` which yargs will not like
 const _framework: {
@@ -83,7 +83,7 @@ const command: NewCommandType = {
 			})
 			.option("agents", {
 				describe: "AI agents/tools to generate configuration files for",
-				choices: [...AI_AGENT_CHOICES, "none"] as string[],
+				choices: AI_AGENT_OPTION_CHOICES,
 				type: "array"
 			})
 			.option("assistants", {

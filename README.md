@@ -174,13 +174,25 @@ ig ai-config
 ```
 
 You will be prompted with two selections:
-- **AI agents** — which tools to generate skill and instruction files for (Generic and Claude are selected by default)
+- **AI agents** — which skills folder and instruction file to write (Generic and Claude are selected by default):
+  - **Generic**: `.agents/skills` and `AGENTS.md`, read by Codex, Cursor, JetBrains Junie, Devin (formerly Windsurf), GitHub Copilot and others
+  - **Claude**: `.claude/skills` and `.claude/CLAUDE.md`, for Claude Code, which reads `.claude/skills` and not `.agents/skills`
+  - **Copilot**: `.github/skills` and `.github/copilot-instructions.md`, GitHub Copilot's own folder
+  - **Gemini**: `.agents/skills` and `GEMINI.md` in the project root. Gemini CLI reads `.agents/skills`, but not `AGENTS.md` unless its `context.fileName` setting lists it
 - **Coding assistants** — which assistants to configure MCP servers for (the workspace-root `.mcp.json` is selected by default; VS Code, Claude Code, GitHub Copilot and others read it)
+
+Some agents read more than one of these folders: GitHub Copilot reads `.agents/skills`, `.claude/skills` and `.github/skills`, and Cursor reads `.agents/skills` and `.claude/skills`. With the default Generic and Claude, they find each Ignite UI skill in two folders.
+
+`--agents` also accepts `cursor`, `codex`, `windsurf` and `junie`, kept for compatibility. They write `.agents/skills` and `AGENTS.md`, like `generic`.
+
+An instruction file that already exists with other content, such as an `AGENTS.md` or `GEMINI.md` you wrote or an agent's init command generated, is left as it is, and `ig ai-config` prints a note. To get the Ignite UI instructions, rename the file, run `ig ai-config` again and move what you want to keep into the new file. This also applies to a file an earlier version wrote, once the bundled instructions change.
+
+Earlier versions wrote the skills to `.cursor/skills`, `.codex/skills`, `.windsurf/skills`, `.gemini/skills` or `.junie/skills`, and the instructions to `.cursor/rules/cursor.mdc`, `.codex/instructions.md`, `.windsurf/rules/guidelines.md`, `.gemini/GEMINI.md` or `.junie/guidelines.md`. `ig ai-config` leaves those as they are and, while they hold Ignite UI skills or instructions next to their replacement, prints a note on each run so you can delete the old copies. `ig doctor` warns when an agent has them only in the old location.
 
 You can also pass options directly:
 
 ```bash
-ig ai-config --agents claude copilot generic --assistants generic cursor
+ig ai-config --agents generic claude --assistants generic cursor
 ```
 
 This creates or updates the assistant-specific MCP config file (`.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json` or `.junie/mcp/mcp.json`) with entries for the [Ignite UI MCP](#mcp-server) and `igniteui-theming` MCP servers (existing servers are preserved), copies AI coding skill files from installed Ignite UI packages, and generates agent-specific instruction files (e.g. `CLAUDE.md`, `AGENTS.md`). Entries in `.mcp.json` are written under `mcpServers` with `"type": "stdio"`, as the [VS Code MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) shows them.
@@ -192,7 +204,7 @@ The skills carry the metadata that [`gh skill`](https://cli.github.com/manual/gh
 - **Skills from an installed Ignite UI package** (Angular, React, Web Components) are tracked and pinned to your installed Ignite UI version, because they describe that version. `gh skill update` skips them. To move them, update the package and run `ig ai-config` again, or run `gh skill update --unpin`. `ig ai-config` always writes the installed package's skills, also over ones updated through `gh`, and lists the skill folders it replaced that way.
 - **Skills bundled with the CLI** (Blazor, or a project where no installed package ships skills) are tracked and not pinned: `gh skill update` moves them to the framework repository's latest release. `ig ai-config` leaves a skill folder that `gh` installed or updated as it is and lists it in its output. To get the CLI's copy back, delete the skill folder and run `ig ai-config` again.
 
-In a project, `gh skill` looks in `.agents/skills`, `.claude/skills` and `.junie/skills`. For the other agent folders pass the folder, e.g. `gh skill update --dir .cursor/skills`; `ig ai-config` prints the command when it writes there. Skills from other packages, or without a `SKILL.md` frontmatter, are copied without this metadata.
+In a project, `gh skill` looks in `.agents/skills`, `.claude/skills` and `.junie/skills`. For `.github/skills` pass the folder: `gh skill update --dir .github/skills`; `ig ai-config` prints the command when it writes there. Skills from other packages, or without a `SKILL.md` frontmatter, are copied without this metadata.
 
 The `ig new` command also prompts for AI tool configuration as part of project creation. React and Web Components projects get their skills after the packages are installed, so they come from the installed package; with `--skip-install` the bundled skills are used.
 

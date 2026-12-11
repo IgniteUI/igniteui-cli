@@ -1,7 +1,7 @@
 import * as path from "path";
 import {
-	App, copyAgentInstructionFiles, copyAISkillsToProject, FS_TOKEN, FsFileSystem, getInstructionFilePath, gitTreeSha,
-	IFileSystem, injectGitHubMetadata, readSkillMetadata, resolvePackageGitHubSource, type SkillsSource, TEMPLATE_MANAGER, Util
+	AI_AGENT_CHOICES, AI_AGENT_LABELS, AI_AGENT_PROMPT_CHOICES, AI_LEGACY_LOCATIONS, App, holdsIgniteUIInstructions, holdsIgniteUISkills, copyAgentInstructionFiles, copyAISkillsToProject, FS_TOKEN, FsFileSystem, getInstructionFilePath,
+	getSkillsDir, gitTreeSha, IFileSystem, injectGitHubMetadata, readSkillMetadata, resolvePackageGitHubSource, type SkillsSource, TEMPLATE_MANAGER, Util
 } from "@igniteui/cli-core";
 
 function skillsDir(pkgName: string) {
@@ -605,7 +605,7 @@ describe("Unit - copyAISkillsToProject", () => {
 	});
 
 	describe("Agent-aware destination", () => {
-		it("should copy skills to .cursor/skills/ when skillsDir targets cursor", () => {
+		it("should copy skills to .agents/skills/ when targeting the cursor alias", () => {
 			const angularSkillsDir = skillsDir("igniteui-angular");
 			const skillFilePath = skillFile("igniteui-angular", "angular.md");
 			const content = "# Angular skills";
@@ -623,7 +623,8 @@ describe("Unit - copyAISkillsToProject", () => {
 
 			copyAISkillsToProject(["cursor"], "angular");
 
-			expect(destFs.writeFile).toHaveBeenCalledWith(".cursor/skills/angular.md", content);
+			expect(destFs.writeFile).toHaveBeenCalledWith(".agents/skills/angular.md", content);
+			expect(destFs.writeFile).toHaveBeenCalledTimes(1);
 		});
 
 		it("should copy skills to .agents/skills/ when targeting generic agent", () => {
@@ -685,18 +686,202 @@ describe("Unit - copyAISkillsToProject", () => {
 			});
 			App.container.set(FS_TOKEN, destFs);
 
-			const result = copyAISkillsToProject(["claude", "cursor", "generic"], "angular");
+			const result = copyAISkillsToProject(["claude", "copilot", "generic"], "angular");
 
 			expect(destFs.writeFile).toHaveBeenCalledWith(".claude/skills/angular.md", content);
-			expect(destFs.writeFile).toHaveBeenCalledWith(".cursor/skills/angular.md", content);
+			expect(destFs.writeFile).toHaveBeenCalledWith(".github/skills/angular.md", content);
 			expect(destFs.writeFile).toHaveBeenCalledWith(".agents/skills/angular.md", content);
 			expect(destFs.writeFile).toHaveBeenCalledTimes(3);
 			expect(result.found).toBe(3);
 			expect(result.details).toEqual([
 				{ path: ".claude/skills/angular.md", action: "created" },
-				{ path: ".cursor/skills/angular.md", action: "created" },
+				{ path: ".github/skills/angular.md", action: "created" },
 				{ path: ".agents/skills/angular.md", action: "created" }
 			]);
+		});
+
+		it("should write .agents/skills once for generic and the aliases that share it", () => {
+			const angularSkillsDir = skillsDir("igniteui-angular");
+			const skillFilePath = skillFile("igniteui-angular", "angular.md");
+			const content = "# Angular skills";
+
+			const destFs = makeDestFs({
+				directoryExists: jasmine.createSpy("destFs.directoryExists").and.callFake((p: string) =>
+					p === angularSkillsDir
+				),
+				glob: jasmine.createSpy("destFs.glob").and.callFake((dir: string) =>
+					dir === angularSkillsDir ? [skillFilePath] : []
+				),
+				readFile: jasmine.createSpy("destFs.readFile").and.returnValue(content)
+			});
+			App.container.set(FS_TOKEN, destFs);
+
+			const result = copyAISkillsToProject(["generic", "cursor", "codex", "windsurf", "gemini", "junie"], "angular");
+
+			expect(destFs.writeFile).toHaveBeenCalledOnceWith(".agents/skills/angular.md", content);
+			expect(result.found).toBe(1);
+		});
+	});
+});
+
+describe("Unit - agent skills folders", () => {
+	it("should prompt for one choice for each skills folder, and Gemini for its GEMINI.md", () => {
+		expect([...AI_AGENT_PROMPT_CHOICES]).toEqual(["generic", "claude", "copilot", "gemini"]);
+		expect(AI_AGENT_PROMPT_CHOICES.map(getSkillsDir)).toEqual([".agents/skills", ".claude/skills", ".github/skills", ".agents/skills"]);
+		expect(AI_AGENT_PROMPT_CHOICES.map(getInstructionFilePath))
+			.toEqual(["AGENTS.md", ".claude/CLAUDE.md", ".github/copilot-instructions.md", "GEMINI.md"]);
+	});
+
+	it("should keep every value earlier versions accepted, with a label", () => {
+		expect([...AI_AGENT_CHOICES]).toEqual(["generic", "claude", "copilot", "cursor", "codex", "windsurf", "gemini", "junie"]);
+		for (const agent of AI_AGENT_CHOICES) {
+			expect(AI_AGENT_LABELS[agent]).withContext(agent).toBeTruthy();
+		}
+	});
+
+	it("should give the agents the prompt leaves out what generic writes", () => {
+		for (const agent of AI_AGENT_CHOICES.filter(a => !(AI_AGENT_PROMPT_CHOICES as readonly string[]).includes(a))) {
+			expect(getSkillsDir(agent)).withContext(agent).toBe(".agents/skills");
+			expect(getInstructionFilePath(agent)).withContext(agent).toBe("AGENTS.md");
+		}
+	});
+
+	it("should pair each location of earlier versions with its replacement", () => {
+		expect(AI_LEGACY_LOCATIONS.map(l => `${l.path} -> ${l.replacement}`)).toEqual([
+			".cursor/skills -> .agents/skills", ".cursor/rules/cursor.mdc -> AGENTS.md",
+			".codex/skills -> .agents/skills", ".codex/instructions.md -> AGENTS.md",
+			".windsurf/skills -> .agents/skills", ".windsurf/rules/guidelines.md -> AGENTS.md",
+			".gemini/skills -> .agents/skills", ".gemini/GEMINI.md -> GEMINI.md",
+			".junie/skills -> .agents/skills", ".junie/guidelines.md -> AGENTS.md"
+		]);
+	});
+
+	it("should tell Ignite UI skills and instructions from a user's own", () => {
+		const files: { [p: string]: string } = {
+			".cursor/skills/igniteui-angular-grids/SKILL.md": "# Grids",
+			".junie/skills/igniteui-react/igniteui-react-components/SKILL.md": "# Components",
+			".codex/skills/my-skill/SKILL.md": "# Mine",
+			".cursor/rules/cursor.mdc": "Use the igniteui-angular components.",
+			".junie/guidelines.md": "# Our team's rules"
+		};
+		const fs = makeDestFs({
+			fileExists: jasmine.createSpy("fileExists").and.callFake((p: string) => p in files),
+			readFile: jasmine.createSpy("readFile").and.callFake((p: string) => files[p]),
+			directoryExists: jasmine.createSpy("directoryExists").and.callFake((d: string) => Object.keys(files).some(f => f.startsWith(`${d}/`))),
+			glob: jasmine.createSpy("glob").and.callFake((d: string) => Object.keys(files).filter(f => f.startsWith(`${d}/`)))
+		});
+
+		expect(holdsIgniteUISkills(fs, ".cursor/skills")).toBeTrue();
+		expect(holdsIgniteUISkills(fs, ".junie/skills")).toBeTrue();
+		expect(holdsIgniteUISkills(fs, ".codex/skills")).toBeFalse();
+		expect(holdsIgniteUISkills(fs, ".gemini/skills")).toBeFalse();
+		expect(holdsIgniteUIInstructions(fs, ".cursor/rules/cursor.mdc")).toBeTrue();
+		expect(holdsIgniteUIInstructions(fs, ".junie/guidelines.md")).toBeFalse();
+		expect(holdsIgniteUIInstructions(fs, ".gemini/GEMINI.md")).toBeFalse();
+	});
+
+	describe("skills an earlier version wrote to an agent's own folder", () => {
+		const angularSkillsDir = skillsDir("igniteui-angular");
+		const NOTE = ".cursor/skills holds copies of the Ignite UI skills, where earlier versions wrote them. They are now in " +
+			".agents/skills, and .cursor/skills was left as it is: delete the Ignite UI skills in it, " +
+			"so agents that read .cursor/skills don't load a second, possibly outdated copy.";
+
+		/** A project with the package skill `grids`, and the given files; files written are kept */
+		function project(existing: string[], writeFails = false): IFileSystem {
+			const files = new Set(existing);
+			const destFs = makeDestFs({
+				directoryExists: jasmine.createSpy("destFs.directoryExists").and.callFake((p: string) => p === angularSkillsDir),
+				glob: jasmine.createSpy("destFs.glob").and.callFake((dir: string) =>
+					dir === angularSkillsDir ? [`${angularSkillsDir}/grids/SKILL.md`] : []
+				),
+				fileExists: jasmine.createSpy("destFs.fileExists").and.callFake((p: string) => files.has(p)),
+				readFile: jasmine.createSpy("destFs.readFile").and.returnValue("# Grids"),
+				writeFile: jasmine.createSpy("destFs.writeFile").and.callFake((p: string) => {
+					if (writeFails) {
+						throw new Error("EACCES");
+					}
+					files.add(p);
+				})
+			});
+			App.container.set(FS_TOKEN, destFs);
+			return destFs;
+		}
+
+		it("should note them when the prompt's generic choice writes .agents/skills", () => {
+			const destFs = project([".cursor/skills/grids/SKILL.md"]);
+
+			const result = copyAISkillsToProject(["generic"], "angular");
+
+			expect(result.notes).toEqual([NOTE]);
+			expect(destFs.writeFile).toHaveBeenCalledOnceWith(".agents/skills/grids/SKILL.md", "# Grids");
+		});
+
+		it("should note them also when .agents/skills already had the skill", () => {
+			project([".cursor/skills/grids/SKILL.md", ".agents/skills/grids/SKILL.md"]);
+
+			expect(copyAISkillsToProject(["generic"], "angular").notes).toEqual([NOTE]);
+		});
+
+		it("should note them in the folder of the package, where several packages put them", () => {
+			project([".cursor/skills/igniteui-angular/grids/SKILL.md"]);
+
+			expect(copyAISkillsToProject(["generic"], "angular").notes).toEqual([NOTE]);
+		});
+
+		it("should not note them when a file of the skill could not be written to .agents/skills", () => {
+			const files = new Set([".cursor/skills/grids/SKILL.md"]);
+			const destFs = makeDestFs({
+				directoryExists: jasmine.createSpy("destFs.directoryExists").and.callFake((p: string) => p === angularSkillsDir),
+				glob: jasmine.createSpy("destFs.glob").and.callFake((dir: string) => dir === angularSkillsDir
+					? [`${angularSkillsDir}/grids/SKILL.md`, `${angularSkillsDir}/grids/references/paging.md`]
+					: []),
+				fileExists: jasmine.createSpy("destFs.fileExists").and.callFake((p: string) => files.has(p)),
+				readFile: jasmine.createSpy("destFs.readFile").and.returnValue("# Grids"),
+				writeFile: jasmine.createSpy("destFs.writeFile").and.callFake((p: string) => {
+					if (p.endsWith("paging.md")) {
+						throw new Error("EACCES");
+					}
+					files.add(p);
+				})
+			});
+			App.container.set(FS_TOKEN, destFs);
+
+			const result = copyAISkillsToProject(["generic"], "angular");
+
+			expect(destFs.writeFile).toHaveBeenCalledWith(".agents/skills/grids/SKILL.md", "# Grids");
+			expect(result.failed).toBe(1);
+			expect(result.notes).toEqual([]);
+		});
+
+		it("should not note them when an outdated skill in .agents/skills could not be updated", () => {
+			const destFs = project([".cursor/skills/grids/SKILL.md", ".agents/skills/grids/SKILL.md"], true);
+			(destFs.readFile as jasmine.Spy).and.callFake((p: string) => p.startsWith(".agents/") ? "# Old grids" : "# Grids");
+
+			const result = copyAISkillsToProject(["generic"], "angular");
+
+			expect(result.failed).toBe(1);
+			expect(result.notes).toEqual([]);
+		});
+
+		it("should not note them when .agents/skills could not be written", () => {
+			project([".cursor/skills/grids/SKILL.md"], true);
+
+			const result = copyAISkillsToProject(["generic"], "angular");
+
+			expect(result.failed).toBe(1);
+			expect(result.notes).toEqual([]);
+		});
+
+		it("should not note them when .agents/skills is not written", () => {
+			project([".cursor/skills/grids/SKILL.md"]);
+
+			expect(copyAISkillsToProject(["claude", "copilot"], "angular").notes).toEqual([]);
+		});
+
+		it("should not note a folder that holds only other skills", () => {
+			project([".cursor/skills/my-own-skill/SKILL.md"]);
+
+			expect(copyAISkillsToProject(["generic"], "angular").notes).toEqual([]);
 		});
 	});
 });
@@ -887,11 +1072,11 @@ describe("Unit - copyAISkillsToProject gh skill tracking", () => {
 		const fs = memoryFs(packageFiles("igniteui-react", "19.11.0"));
 		App.container.set(FS_TOKEN, fs);
 
-		copyAISkillsToProject(["claude", "cursor"], "react");
-		expect(fs.files[".cursor/skills/igniteui-x-grids/SKILL.md"]).toBe(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"]);
+		copyAISkillsToProject(["claude", "copilot"], "react");
+		expect(fs.files[".github/skills/igniteui-x-grids/SKILL.md"]).toBe(fs.files[".claude/skills/igniteui-x-grids/SKILL.md"]);
 
 		(fs.writeFile as jasmine.Spy).calls.reset();
-		const second = copyAISkillsToProject(["claude", "cursor"], "react");
+		const second = copyAISkillsToProject(["claude", "copilot"], "react");
 		expect(fs.writeFile).not.toHaveBeenCalled();
 		expect(second.found).toBe(6);
 		expect(second.skipped).toBe(6);
@@ -1069,24 +1254,24 @@ describe("Unit - getInstructionFilePath", () => {
 		expect(getInstructionFilePath("copilot")).toBe(".github/copilot-instructions.md");
 	});
 
-	it("should return .cursor/rules/cursor.mdc for 'cursor'", () => {
-		expect(getInstructionFilePath("cursor")).toBe(".cursor/rules/cursor.mdc");
+	it("should return AGENTS.md for 'cursor'", () => {
+		expect(getInstructionFilePath("cursor")).toBe("AGENTS.md");
 	});
 
-	it("should return .codex/instructions.md for 'codex'", () => {
-		expect(getInstructionFilePath("codex")).toBe(".codex/instructions.md");
+	it("should return AGENTS.md for 'codex'", () => {
+		expect(getInstructionFilePath("codex")).toBe("AGENTS.md");
 	});
 
-	it("should return .windsurf/rules/guidelines.md for 'windsurf'", () => {
-		expect(getInstructionFilePath("windsurf")).toBe(".windsurf/rules/guidelines.md");
+	it("should return AGENTS.md for 'windsurf'", () => {
+		expect(getInstructionFilePath("windsurf")).toBe("AGENTS.md");
 	});
 
-	it("should return .gemini/GEMINI.md for 'gemini'", () => {
-		expect(getInstructionFilePath("gemini")).toBe(".gemini/GEMINI.md");
+	it("should return GEMINI.md in the project root for 'gemini'", () => {
+		expect(getInstructionFilePath("gemini")).toBe("GEMINI.md");
 	});
 
-	it("should return .junie/guidelines.md for 'junie'", () => {
-		expect(getInstructionFilePath("junie")).toBe(".junie/guidelines.md");
+	it("should return AGENTS.md for 'junie'", () => {
+		expect(getInstructionFilePath("junie")).toBe("AGENTS.md");
 	});
 
 	it("should return AGENTS.md for 'generic'", () => {
@@ -1112,18 +1297,86 @@ describe("Unit - copyAgentInstructionFiles", () => {
 		App.container.set(FS_TOKEN, destFs);
 		mockTemplateManager([FAKE_FILES_DIR]);
 
-		const result = copyAgentInstructionFiles(["claude", "cursor"], "angular");
+		const result = copyAgentInstructionFiles(["claude", "copilot"], "angular");
 
-		const cursorFrontmatter = "---\ncontext: true\npriority: high\nscope: project\n---\n";
 		expect(destFs.writeFile).toHaveBeenCalledWith(".claude/CLAUDE.md", agentsContent);
-		expect(destFs.writeFile).toHaveBeenCalledWith(".cursor/rules/cursor.mdc", cursorFrontmatter + agentsContent);
+		expect(destFs.writeFile).toHaveBeenCalledWith(".github/copilot-instructions.md", agentsContent);
 		expect(result.found).toBe(2);
 		expect(result.skipped).toBe(0);
 		expect(result.failed).toBe(0);
 		expect(result.details).toEqual([
 			{ path: ".claude/CLAUDE.md", action: "created" },
-			{ path: ".cursor/rules/cursor.mdc", action: "created" }
+			{ path: ".github/copilot-instructions.md", action: "created" }
 		]);
+	});
+
+	it("should write AGENTS.md once for the agents that read it", () => {
+		const agentsContent = "# AI Agent Instructions";
+
+		spySrcFs({
+			readFile: spyOn(FsFileSystem.prototype, "readFile").and.returnValue(agentsContent)
+		});
+
+		const destFs = makeDestFs();
+		App.container.set(FS_TOKEN, destFs);
+		mockTemplateManager(["/fake/template/files"]);
+
+		const result = copyAgentInstructionFiles(["generic", "cursor", "codex", "windsurf", "junie", "gemini"], "angular");
+
+		expect(destFs.writeFile).toHaveBeenCalledTimes(2);
+		expect(destFs.writeFile).toHaveBeenCalledWith("AGENTS.md", agentsContent);
+		expect(destFs.writeFile).toHaveBeenCalledWith("GEMINI.md", agentsContent);
+		expect(result.found).toBe(2);
+		expect(result.notes).toEqual([]);
+	});
+
+	it("should note instruction files an earlier version wrote, and leave them as they are", () => {
+		spySrcFs({
+			readFile: spyOn(FsFileSystem.prototype, "readFile").and.returnValue("# Instructions")
+		});
+		const files: { [p: string]: string } = {
+			".cursor/rules/cursor.mdc": "Use igniteui-angular.",
+			".windsurf/rules/guidelines.md": "Use IgniteUI.Blazor.",
+			".gemini/GEMINI.md": "Use Ignite UI for React.",
+			".cursor/rules/other.mdc": "Use igniteui-angular.",
+			".junie/guidelines.md": "# Our team's own rules"
+		};
+		const destFs = makeDestFs({
+			fileExists: jasmine.createSpy("destFs.fileExists").and.callFake((p: string) => p in files),
+			readFile: jasmine.createSpy("destFs.readFile").and.callFake((p: string) => files[p])
+		});
+		App.container.set(FS_TOKEN, destFs);
+		mockTemplateManager(["/fake/template/files"]);
+
+		const result = copyAgentInstructionFiles(["generic", "gemini"], "angular");
+
+		expect(result.notes).toEqual([
+			"Earlier versions wrote the Ignite UI instructions to .cursor/rules/cursor.mdc; they are now in AGENTS.md. " +
+				".cursor/rules/cursor.mdc was left as it is: if it holds only those instructions, delete it.",
+			"Earlier versions wrote the Ignite UI instructions to .windsurf/rules/guidelines.md; they are now in AGENTS.md. " +
+				".windsurf/rules/guidelines.md was left as it is: if it holds only those instructions, delete it.",
+			"Earlier versions wrote the Ignite UI instructions to .gemini/GEMINI.md; they are now in GEMINI.md. " +
+				".gemini/GEMINI.md was left as it is: if it holds only those instructions, delete it."
+		]);
+		expect(destFs.writeFile).toHaveBeenCalledTimes(2);
+	});
+
+	it("should not note an earlier version's instruction file when its replacement could not be written", () => {
+		spySrcFs({
+			readFile: spyOn(FsFileSystem.prototype, "readFile").and.returnValue("# Instructions")
+		});
+		const destFs = makeDestFs({
+			fileExists: jasmine.createSpy("destFs.fileExists").and.callFake((p: string) => p === ".codex/instructions.md"),
+			readFile: jasmine.createSpy("destFs.readFile").and.returnValue("Use igniteui-angular."),
+			writeFile: jasmine.createSpy("destFs.writeFile").and.throwError("EACCES")
+		});
+		App.container.set(FS_TOKEN, destFs);
+		mockTemplateManager(["/fake/template/files"]);
+
+		const result = copyAgentInstructionFiles(["generic"], "angular");
+
+		expect(result.failed).toBe(1);
+		expect(result.notes).toEqual([]);
 	});
 
 	it("should skip writing when instruction file already has same content", () => {
@@ -1174,35 +1427,36 @@ describe("Unit - copyAgentInstructionFiles", () => {
 		expect(result.details).toEqual([]);
 	});
 
-	it("should return updated details when overwriting an instruction file with new content", () => {
-		const oldContent = "# Old instructions";
-		const newContent = "# Updated instructions";
-		const FAKE_FILES_DIR = "/fake/template/files";
-		const claudeDest = ".claude/CLAUDE.md";
-
+	it("should keep and note an instruction file with other content instead of replacing it", () => {
+		const files: { [p: string]: string } = {
+			"GEMINI.md": "# Project notes from gemini /init",
+			".gemini/GEMINI.md": "Use Ignite UI for React."
+		};
 		spySrcFs({
-			readFile: spyOn(FsFileSystem.prototype, "readFile").and.returnValue(newContent)
+			readFile: spyOn(FsFileSystem.prototype, "readFile").and.returnValue("# Instructions")
 		});
-
 		const destFs = makeDestFs({
-			fileExists: jasmine.createSpy("destFs.fileExists").and.callFake((p: string) =>
-				p === claudeDest
-			),
-			readFile: jasmine.createSpy("destFs.readFile").and.callFake((p: string) => {
-				if (p === claudeDest) return oldContent;
-				return "";
-			})
+			fileExists: jasmine.createSpy("destFs.fileExists").and.callFake((p: string) => p in files),
+			readFile: jasmine.createSpy("destFs.readFile").and.callFake((p: string) => files[p])
 		});
 		App.container.set(FS_TOKEN, destFs);
-		mockTemplateManager([FAKE_FILES_DIR]);
+		mockTemplateManager(["/fake/template/files"]);
 
-		const result = copyAgentInstructionFiles(["claude"], "angular");
+		const result = copyAgentInstructionFiles(["generic", "gemini"], "angular");
 
-		expect(destFs.writeFile).toHaveBeenCalledWith(claudeDest, newContent);
-		expect(result.found).toBe(1);
+		expect(destFs.writeFile).toHaveBeenCalledOnceWith("AGENTS.md", "# Instructions");
+		expect(result.found).toBe(2);
 		expect(result.skipped).toBe(0);
 		expect(result.failed).toBe(0);
-		expect(result.details).toEqual([{ path: claudeDest, action: "updated" }]);
+		expect(result.details).toEqual([
+			{ path: "AGENTS.md", action: "created" },
+			{ path: "GEMINI.md", action: "kept" }
+		]);
+		// GEMINI.md doesn't hold the instructions, so .gemini/GEMINI.md isn't noted as a leftover
+		expect(result.notes).toEqual([
+			"GEMINI.md already exists and differs from the Ignite UI instructions, so it was left as it is. " +
+				"To get them, rename GEMINI.md, run the AI configuration again and move what you want to keep into the new file."
+		]);
 	});
 
 	it("should increment failed and not add to details when writeFile throws", () => {

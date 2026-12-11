@@ -1079,9 +1079,30 @@ describe("Unit - ai-config command", () => {
 
 				const hints = logged().filter(m => m.includes("--dir"));
 				expect(hints).toEqual([
-					"gh skill does not look in .cursor/skills, .github/skills by default. Pass the folder, e.g. " +
-						"gh skill list --dir .cursor/skills or gh skill update --dir .cursor/skills"
+					"gh skill does not look in .github/skills by default. Pass the folder, e.g. " +
+						"gh skill list --dir .github/skills or gh skill update --dir .github/skills"
 				]);
+			});
+
+			it("notes skills an earlier version wrote, also when gh skill manages the skill in .agents/skills", () => {
+				useBundledSkills({
+					".agents/skills/grids/SKILL.md": GH_MANAGED,
+					".cursor/skills/grids/SKILL.md": SKILL
+				});
+
+				configureSkills(["generic"], "blazor", false);
+
+				expect(Util.log).toHaveBeenCalledWith("  .agents/skills/grids");
+				expect(Util.log).toHaveBeenCalledWith(jasmine.stringMatching(/^\.cursor\/skills holds copies of the Ignite UI skills/));
+			});
+
+			it("notes skills an earlier version wrote to an agent's own folder, also when not verbose", () => {
+				usePackageSkills({ ".junie/skills/grids/SKILL.md": SKILL });
+
+				configureSkills(["generic"], "angular", false);
+
+				expect(Util.log).toHaveBeenCalledWith(jasmine.stringMatching(
+					/^\.junie\/skills holds copies of the Ignite UI skills, where earlier versions wrote them\. They are now in \.agents\/skills/));
 			});
 
 			it("lists package skills that replace ones gh skill had updated, also when not verbose", () => {
@@ -1212,7 +1233,29 @@ describe("Unit - ai-config command", () => {
 			expect(Util.log).toHaveBeenCalledWith(jasmine.stringContaining("1 instruction file(s) created or updated"));
 		});
 
-		it("logs per-file Updated messages for changed instruction files", () => {
+		it("logs a note for an instruction file an earlier version wrote, also when not verbose", () => {
+			const mockFs = createMockFs("Use the igniteui-angular components.");
+			(mockFs.fileExists as jasmine.Spy).and.callFake((p: string) => p === ".codex/instructions.md");
+			App.container.set(FS_TOKEN, mockFs);
+
+			spyOn(FsFileSystem.prototype, "readFile").and.returnValue("# Instructions content");
+
+			App.container.set(TEMPLATE_MANAGER, jasmine.createSpyObj("TemplateManager", {
+				getFrameworkById: {
+					projectLibraries: [{
+						getProject: (id: string) => id === "ai-config" ? { templatePaths: ["/fake/files"] } : null
+					}]
+				}
+			}));
+
+			configureInstructions(["generic"], "angular", false);
+
+			expect(Util.log).toHaveBeenCalledWith(
+				"Earlier versions wrote the Ignite UI instructions to .codex/instructions.md; they are now in AGENTS.md. " +
+				".codex/instructions.md was left as it is: if it holds only those instructions, delete it.");
+		});
+
+		it("keeps an instruction file with other content and logs a note instead of a summary", () => {
 			const destFile = ".claude/CLAUDE.md";
 			const mockFs: IFileSystem = {
 				fileExists: jasmine.createSpy("fileExists").and.callFake((p: string) =>
@@ -1237,8 +1280,42 @@ describe("Unit - ai-config command", () => {
 
 			configureInstructions(["claude"], "angular");
 
-			expect(Util.log).toHaveBeenCalledWith("  Updated .claude/CLAUDE.md");
-			expect(Util.log).toHaveBeenCalledWith(jasmine.stringContaining("1 instruction file(s) created or updated"));
+			expect(mockFs.writeFile).not.toHaveBeenCalled();
+			expect(Util.log).toHaveBeenCalledWith(jasmine.stringContaining(".claude/CLAUDE.md already exists and differs"));
+			const logCalls = (Util.log as jasmine.Spy).calls.allArgs().map(a => a[0] as string);
+			expect(logCalls.some(m => m.includes("Updated") || m.includes("created or updated") || m.includes("up-to-date"))).toBe(false);
+		});
+
+		it("does not log up-to-date when one instruction file is current and another is kept", () => {
+			const files: { [p: string]: string } = {
+				"AGENTS.md": "# Instructions",
+				".claude/CLAUDE.md": "# Our team's own rules"
+			};
+			const mockFs: IFileSystem = {
+				fileExists: jasmine.createSpy("fileExists").and.callFake((p: string) => p in files),
+				readFile: jasmine.createSpy("readFile").and.callFake((p: string) => files[p]),
+				writeFile: jasmine.createSpy("writeFile"),
+				directoryExists: jasmine.createSpy("directoryExists"),
+				glob: jasmine.createSpy("glob").and.returnValue([])
+			};
+			App.container.set(FS_TOKEN, mockFs);
+
+			spyOn(FsFileSystem.prototype, "readFile").and.returnValue("# Instructions");
+
+			App.container.set(TEMPLATE_MANAGER, jasmine.createSpyObj("TemplateManager", {
+				getFrameworkById: {
+					projectLibraries: [{
+						getProject: (id: string) => id === "ai-config" ? { templatePaths: ["/fake/files"] } : null
+					}]
+				}
+			}));
+
+			configureInstructions(["generic", "claude"], "angular");
+
+			expect(mockFs.writeFile).not.toHaveBeenCalled();
+			expect(Util.log).toHaveBeenCalledWith(jasmine.stringContaining(".claude/CLAUDE.md already exists and differs"));
+			const logCalls = (Util.log as jasmine.Spy).calls.allArgs().map(a => a[0] as string);
+			expect(logCalls.some(m => m.includes("up-to-date"))).toBe(false);
 		});
 
 		it("logs up-to-date when all instruction files are current", () => {
@@ -1472,6 +1549,17 @@ describe("Unit - ai-config command", () => {
 			expect(writtenConfig(mockFs).mcpServers).toBeDefined();
 			expect(Util.log).toHaveBeenCalledWith("VS Code reads .mcp.json, so the vscode assistant now writes it instead of .vscode/mcp.json.");
 			expect(GoogleAnalytics.post).toHaveBeenCalledWith(jasmine.objectContaining({ ea: "agent: none; assistant: generic", cd1: "angular" }));
+		});
+
+		it("offers one agent for each skills folder and Gemini, and leaves out the agent aliases", async () => {
+			App.container.set(FS_TOKEN, createMockFs());
+			spyOn(Util, "canPrompt").and.returnValue(true);
+			const prompt = spyOn(InquirerWrapper, "exclusiveCheckbox").and.returnValue(Promise.resolve(["none"]));
+
+			await aiConfig.default.handler({ _: ["ai-config"], $0: "ig", framework: "angular" });
+
+			const values = prompt.calls.first().args[0].choices.map((choice: any) => choice.value);
+			expect(values).toEqual(["none", "generic", "claude", "copilot", "gemini"]);
 		});
 
 		it("leaves out the vscode alias from the assistant prompt", async () => {

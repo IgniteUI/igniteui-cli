@@ -215,13 +215,11 @@ function compat() {
 		// bundled skills: tracked, not pinned, at the ref recorded next to them
 		const blazor = project("blazor");
 		temp.push(blazor);
-		aiConfig(blazor, "blazor", ["generic", "claude", "junie", "copilot", "cursor"]);
-		for (const folder of [".agents/skills", ".claude/skills", ".junie/skills"]) {
+		aiConfig(blazor, "blazor", ["generic", "claude", "copilot"]);
+		for (const folder of [".agents/skills", ".claude/skills"]) {
 			checkTracked("blazor (bundled)", blazor, folder, { repo: `${OWNER}/igniteui-blazor`, scanned: true });
 		}
-		for (const folder of [".github/skills", ".cursor/skills"]) {
-			checkTracked("blazor (bundled)", blazor, folder, { repo: `${OWNER}/igniteui-blazor`, scanned: false });
-		}
+		checkTracked("blazor (bundled)", blazor, ".github/skills", { repo: `${OWNER}/igniteui-blazor`, scanned: false });
 		checkTreeShas("blazor (bundled)", blazor, `${OWNER}/igniteui-blazor`, { framework: "blazor" });
 
 		// package skills: tracked, pinned to the installed version, which must be a tag with the same skill trees
@@ -245,10 +243,11 @@ function compat() {
 			execSync(`npm install ${name}@latest --legacy-peer-deps --ignore-scripts --no-audit --no-fund`, { cwd: dir, stdio: "ignore" });
 			const version = JSON.parse(readFileSync(join(dir, "node_modules", name, "package.json"), "utf8")).version;
 			const label = `${framework} (${name}@${version})`;
-			aiConfig(dir, framework, ["claude", "cursor"]);
+			// copilot: .github/skills is the folder gh skill does not scan, for this checkout and a published --cli alike
+			aiConfig(dir, framework, ["claude", "copilot"]);
 			const repo = `${OWNER}/${name}`;
 			checkTracked(label, dir, ".claude/skills", { repo, pinned: version, scanned: true });
-			checkTracked(label, dir, ".cursor/skills", { repo, pinned: version, scanned: false });
+			checkTracked(label, dir, ".github/skills", { repo, pinned: version, scanned: false });
 			checkTreeShas(label, dir, repo, { version });
 		}
 	} finally {
