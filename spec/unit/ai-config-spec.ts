@@ -60,41 +60,48 @@ describe("Unit - ai-config command", () => {
 	}
 
 	describe("configureMCP", () => {
-		it("creates .vscode/mcp.json with both servers when file does not exist", () => {
-			const mockFs = createMockFs();
-			App.container.set(FS_TOKEN, mockFs);
-
-			configureMCP(["vscode"]);
-
-			expect(mockFs.writeFile).toHaveBeenCalled();
-			const config = writtenConfig(mockFs);
-			expect((config.servers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
-			expect((config.servers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
-		});
-
-		it("creates config with mcpServers key for non-vscode assistants", () => {
+		it("creates .cursor/mcp.json with both servers when file does not exist", () => {
 			const mockFs = createMockFs();
 			App.container.set(FS_TOKEN, mockFs);
 
 			configureMCP(["cursor"]);
 
-			expect(mockFs.writeFile).toHaveBeenCalledWith(".cursor/mcp.json", jasmine.any(String));
+			expect(mockFs.writeFile).toHaveBeenCalled();
 			const config = writtenConfig(mockFs);
 			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
 			expect((config.mcpServers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
+		});
+
+		it("creates .mcp.json with stdio entries under mcpServers for the generic assistant", () => {
+			const mockFs = createMockFs();
+			App.container.set(FS_TOKEN, mockFs);
+
+			configureMCP(["generic"]);
+
+			expect(mockFs.writeFile).toHaveBeenCalledWith(".mcp.json", jasmine.any(String));
+			const config = writtenConfig(mockFs);
+			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual({ type: "stdio", ...igniteuiServer });
+			expect((config.mcpServers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual({ type: "stdio", ...igniteuiThemingServer });
 			expect(config.servers).toBeUndefined();
 		});
 
-		it("adds both servers when file exists but servers object is empty", () => {
-			const mockFs = createMockFs(JSON.stringify({ servers: {} }));
+		it("adds the stdio type to Ignite UI entries of an existing .mcp.json and leaves other servers as they are", () => {
+			const thirdPartyServer = { command: "node", args: ["server.js"] };
+			const mockFs = createMockFs(JSON.stringify({
+				mcpServers: {
+					"other-server": thirdPartyServer,
+					[IGNITEUI_SERVER_KEY]: igniteuiServer,
+					[IGNITEUI_THEMING_SERVER_KEY]: igniteuiThemingServer
+				}
+			}, null, 2));
 			App.container.set(FS_TOKEN, mockFs);
 
-			configureMCP(["vscode"]);
+			expect(addMcpServers("generic")).toBe(true);
 
-			expect(mockFs.writeFile).toHaveBeenCalled();
 			const config = writtenConfig(mockFs);
-			expect((config.servers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
-			expect((config.servers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
+			expect((config.mcpServers as any)["other-server"]).toEqual(thirdPartyServer);
+			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual({ ...igniteuiServer, type: "stdio" });
+			expect((config.mcpServers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual({ ...igniteuiThemingServer, type: "stdio" });
 		});
 
 		for (const [description, content] of [
@@ -106,13 +113,13 @@ describe("Unit - ai-config command", () => {
 				const mockFs = createMockFs(content);
 				App.container.set(FS_TOKEN, mockFs);
 
-				const result = addMcpServers("vscode");
+				const result = addMcpServers("generic");
 
 				expect(result).toBe(true);
-				expect(mockFs.writeFile).toHaveBeenCalledWith(".vscode/mcp.json", jasmine.any(String));
+				expect(mockFs.writeFile).toHaveBeenCalledWith(".mcp.json", jasmine.any(String));
 				const config = writtenConfig(mockFs);
-				expect((config.servers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
-				expect((config.servers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
+				expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual({ type: "stdio", ...igniteuiServer });
+				expect((config.mcpServers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual({ type: "stdio", ...igniteuiThemingServer });
 			});
 
 			it(`writes a new mcpServers config when the existing file holds ${description}`, () => {
@@ -131,12 +138,12 @@ describe("Unit - ai-config command", () => {
 
 		for (const [description, content] of [
 			["a truncated object", "{ \"mcpServers\": {"],
-			["a missing comma", "{ \"servers\": { \"a\": {} \"b\": {} } }"],
+			["a missing comma", "{ \"mcpServers\": { \"a\": {} \"b\": {} } }"],
 			["punctuation only", "}"],
 			["a stray comma", ","],
-			["an array server entry", "{ \"servers\": [] }"],
-			["a string server entry", "{ \"servers\": \"x\" }"],
-			["a null server entry", "{ \"servers\": null }"],
+			["an array server entry", "{ \"mcpServers\": [] }"],
+			["a string server entry", "{ \"mcpServers\": \"x\" }"],
+			["a null server entry", "{ \"mcpServers\": null }"],
 			["an array root", "[]"],
 			["a number root", "42"]
 		]) {
@@ -144,31 +151,31 @@ describe("Unit - ai-config command", () => {
 				const mockFs = createMockFs(content);
 				App.container.set(FS_TOKEN, mockFs);
 
-				expect(() => addMcpServers("vscode")).toThrowError(InvalidMcpConfigError, /\.vscode\/mcp\.json/);
+				expect(() => addMcpServers("generic")).toThrowError(InvalidMcpConfigError, /\.mcp\.json/);
 				expect(mockFs.writeFile).not.toHaveBeenCalled();
 			});
 		}
 
 		it("updates a file that starts with a UTF-8 BOM and keeps the BOM and the existing servers", () => {
 			const other = { command: "x", args: [] };
-			const mockFs = createMockFs("\uFEFF{ \"servers\": { \"other\": { \"command\": \"x\", \"args\": [] } } }");
+			const mockFs = createMockFs("\uFEFF{ \"mcpServers\": { \"other\": { \"command\": \"x\", \"args\": [] } } }");
 			App.container.set(FS_TOKEN, mockFs);
 
-			expect(addMcpServers("vscode")).toBe(true);
+			expect(addMcpServers("generic")).toBe(true);
 
 			const written = (mockFs.writeFile as jasmine.Spy).calls.mostRecent().args[1] as string;
 			expect(written.startsWith("\uFEFF")).toBe(true);
 			const config = JSON.parse(written.slice(1));
-			expect(config.servers.other).toEqual(other);
-			expect(config.servers[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
-			expect(config.servers[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
+			expect(config.mcpServers.other).toEqual(other);
+			expect(config.mcpServers[IGNITEUI_SERVER_KEY]).toEqual({ type: "stdio", ...igniteuiServer });
+			expect(config.mcpServers[IGNITEUI_THEMING_SERVER_KEY]).toEqual({ type: "stdio", ...igniteuiThemingServer });
 		});
 
 		it("still updates a file with comments and trailing commas", () => {
-			const mockFs = createMockFs("{\n// mine\n\"servers\": { \"other\": { \"command\": \"x\", \"args\": [], }, },\n}");
+			const mockFs = createMockFs("{\n// mine\n\"mcpServers\": { \"other\": { \"command\": \"x\", \"args\": [], }, },\n}");
 			App.container.set(FS_TOKEN, mockFs);
 
-			expect(addMcpServers("vscode")).toBe(true);
+			expect(addMcpServers("generic")).toBe(true);
 			expect(mockFs.writeFile).toHaveBeenCalled();
 		});
 
@@ -176,58 +183,90 @@ describe("Unit - ai-config command", () => {
 			spyOn(Util, "warn");
 			const mockFs = createMockFs();
 			(mockFs.readFile as jasmine.Spy).and.callFake((p: string) => {
-				if (p === ".vscode/mcp.json") {
-					return "{ \"servers\": {";
+				if (p === ".mcp.json") {
+					return "{ \"mcpServers\": {";
 				}
 				throw new Error("ENOENT");
 			});
 			App.container.set(FS_TOKEN, mockFs);
 
-			configureMCP(["vscode", "cursor"]);
+			configureMCP(["generic", "cursor"]);
 
-			expect(Util.warn).toHaveBeenCalledWith(jasmine.stringContaining(".vscode/mcp.json"), "yellow");
+			expect(Util.warn).toHaveBeenCalledWith(jasmine.stringContaining(".mcp.json"), "yellow");
 			expect(mockFs.writeFile).toHaveBeenCalledTimes(1);
 			expect(mockFs.writeFile).toHaveBeenCalledWith(".cursor/mcp.json", jasmine.any(String));
 		});
 
-		it("adds missing igniteui-theming server when only igniteui-cli is present", () => {
-			const mockFs = createMockFs(JSON.stringify({
-				servers: { [IGNITEUI_SERVER_KEY]: igniteuiServer }
-			}));
+		it("writes .mcp.json for the vscode alias that callers built against earlier versions pass", () => {
+			const mockFs = createMockFs();
 			App.container.set(FS_TOKEN, mockFs);
 
-			configureMCP(["vscode"]);
+			expect(addMcpServers("vscode")).toBe(true);
+
+			expect((mockFs.writeFile as jasmine.Spy).calls.allArgs().map(args => args[0])).toEqual([".mcp.json"]);
+			expect((writtenConfig(mockFs).mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual({ type: "stdio", ...igniteuiServer });
+		});
+
+		it("adds the stdio type to additional servers written to .mcp.json", () => {
+			const mockFs = createMockFs();
+			App.container.set(FS_TOKEN, mockFs);
+
+			addMcpServers("generic", { "angular-cli": { command: "npx", args: ["-y", "@angular/cli", "mcp"] } });
+
+			const config = writtenConfig(mockFs);
+			expect((config.mcpServers as any)["angular-cli"]).toEqual({ type: "stdio", command: "npx", args: ["-y", "@angular/cli", "mcp"] });
+		});
+
+		it("adds both servers when file exists but servers object is empty", () => {
+			const mockFs = createMockFs(JSON.stringify({ mcpServers: {} }));
+			App.container.set(FS_TOKEN, mockFs);
+
+			configureMCP(["cursor"]);
 
 			expect(mockFs.writeFile).toHaveBeenCalled();
 			const config = writtenConfig(mockFs);
-			expect((config.servers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
-			expect((config.servers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
+			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
+			expect((config.mcpServers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
+		});
+
+		it("adds missing igniteui-theming server when only igniteui-cli is present", () => {
+			const mockFs = createMockFs(JSON.stringify({
+				mcpServers: { [IGNITEUI_SERVER_KEY]: igniteuiServer }
+			}));
+			App.container.set(FS_TOKEN, mockFs);
+
+			configureMCP(["cursor"]);
+
+			expect(mockFs.writeFile).toHaveBeenCalled();
+			const config = writtenConfig(mockFs);
+			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
+			expect((config.mcpServers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
 		});
 
 		it("adds missing igniteui-cli server when only igniteui-theming is present", () => {
 			const mockFs = createMockFs(JSON.stringify({
-				servers: { [IGNITEUI_THEMING_SERVER_KEY]: igniteuiThemingServer }
+				mcpServers: { [IGNITEUI_THEMING_SERVER_KEY]: igniteuiThemingServer }
 			}));
 			App.container.set(FS_TOKEN, mockFs);
 
-			configureMCP(["vscode"]);
+			configureMCP(["cursor"]);
 
 			expect(mockFs.writeFile).toHaveBeenCalled();
 			const config = writtenConfig(mockFs);
-			expect((config.servers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
-			expect((config.servers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
+			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
+			expect((config.mcpServers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
 		});
 
 		it("is a no-op when both servers are already configured", () => {
 			const mockFs = createMockFs(JSON.stringify({
-				servers: {
+				mcpServers: {
 					[IGNITEUI_SERVER_KEY]: igniteuiServer,
 					[IGNITEUI_THEMING_SERVER_KEY]: igniteuiThemingServer
 				}
 			}, null, 2));
 			App.container.set(FS_TOKEN, mockFs);
 
-			const result = addMcpServers("vscode");
+			const result = addMcpServers("cursor");
 
 			expect(result).toBe(false);
 			expect(mockFs.writeFile).not.toHaveBeenCalled();
@@ -235,67 +274,67 @@ describe("Unit - ai-config command", () => {
 
 		it("updates config when server configuration is outdated", () => {
 			const mockFs = createMockFs(JSON.stringify({
-				servers: {
+				mcpServers: {
 					[IGNITEUI_SERVER_KEY]: { command: "npx", args: ["-y", "igniteui-cli", "old-command"] },
 					[IGNITEUI_THEMING_SERVER_KEY]: igniteuiThemingServer
 				}
 			}, null, 2));
 			App.container.set(FS_TOKEN, mockFs);
 
-			const result = addMcpServers("vscode");
+			const result = addMcpServers("cursor");
 
 			expect(result).toBe(true);
 			expect(mockFs.writeFile).toHaveBeenCalled();
 			const config = writtenConfig(mockFs);
-			expect((config.servers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
-			expect((config.servers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
+			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
+			expect((config.mcpServers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
 		});
 
 		it("preserves existing third-party servers when adding igniteui servers", () => {
 			const thirdPartyServer = { command: "node", args: ["server.js"] };
 			const mockFs = createMockFs(JSON.stringify({
-				servers: { "other-server": thirdPartyServer }
+				mcpServers: { "other-server": thirdPartyServer }
 			}));
 			App.container.set(FS_TOKEN, mockFs);
 
-			configureMCP(["vscode"]);
+			configureMCP(["cursor"]);
 
 			expect(mockFs.writeFile).toHaveBeenCalled();
 			const config = writtenConfig(mockFs);
-			expect((config.servers as any)["other-server"]).toEqual(thirdPartyServer);
-			expect((config.servers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
-			expect((config.servers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
+			expect((config.mcpServers as any)["other-server"]).toEqual(thirdPartyServer);
+			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
+			expect((config.mcpServers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
 		});
 
 		it("starts the server through the project's CLI when package.json lists igniteui-cli in devDependencies", () => {
 			const mockFs = createProjectMockFs({ devDependencies: { "igniteui-cli": "~15.8.2" } });
 			App.container.set(FS_TOKEN, mockFs);
 
-			configureMCP(["vscode"]);
+			configureMCP(["cursor"]);
 
 			const config = writtenConfig(mockFs);
-			expect((config.servers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiCliServer);
-			expect((config.servers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
+			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiCliServer);
+			expect((config.mcpServers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
 		});
 
 		it("starts the server through the project's CLI when package.json lists igniteui-cli in dependencies", () => {
 			const mockFs = createProjectMockFs({ dependencies: { "igniteui-cli": "~15.8.2" } });
 			App.container.set(FS_TOKEN, mockFs);
 
-			configureMCP(["vscode"]);
+			configureMCP(["cursor"]);
 
 			const config = writtenConfig(mockFs);
-			expect((config.servers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiCliServer);
+			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiCliServer);
 		});
 
 		it("starts the server package when package.json does not list igniteui-cli", () => {
 			const mockFs = createProjectMockFs({ devDependencies: { "typescript": "~5.9.0" } });
 			App.container.set(FS_TOKEN, mockFs);
 
-			configureMCP(["vscode"]);
+			configureMCP(["cursor"]);
 
 			const config = writtenConfig(mockFs);
-			expect((config.servers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
+			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
 		});
 
 		it("starts the server package when package.json cannot be parsed", () => {
@@ -309,55 +348,55 @@ describe("Unit - ai-config command", () => {
 			});
 			App.container.set(FS_TOKEN, mockFs);
 
-			configureMCP(["vscode"]);
+			configureMCP(["cursor"]);
 
 			const config = writtenConfig(mockFs);
-			expect((config.servers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
+			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
 		});
 
 		it("replaces the igniteui-cli mcp entry of earlier versions when the project does not list igniteui-cli", () => {
 			const mockFs = createMockFs(JSON.stringify({
-				servers: {
+				mcpServers: {
 					[IGNITEUI_SERVER_KEY]: igniteuiCliServer,
 					[IGNITEUI_THEMING_SERVER_KEY]: igniteuiThemingServer
 				}
 			}, null, 2));
 			App.container.set(FS_TOKEN, mockFs);
 
-			const result = addMcpServers("vscode");
+			const result = addMcpServers("cursor");
 
 			expect(result).toBe(true);
 			const config = writtenConfig(mockFs);
-			expect(Object.keys(config.servers as object)).toEqual([IGNITEUI_SERVER_KEY, IGNITEUI_THEMING_SERVER_KEY]);
-			expect((config.servers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
+			expect(Object.keys(config.mcpServers as object)).toEqual([IGNITEUI_SERVER_KEY, IGNITEUI_THEMING_SERVER_KEY]);
+			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
 		});
 
 		it("keeps user-added fields of an existing entry when updating it", () => {
 			const env = { IGNITEUI_MCP_DOCS_BACKEND_URL: "https://example.com" };
 			const mockFs = createMockFs(JSON.stringify({
-				servers: {
+				mcpServers: {
 					[IGNITEUI_SERVER_KEY]: { type: "stdio", ...igniteuiCliServer, env },
 					[IGNITEUI_THEMING_SERVER_KEY]: igniteuiThemingServer
 				}
 			}, null, 2));
 			App.container.set(FS_TOKEN, mockFs);
 
-			addMcpServers("vscode");
+			addMcpServers("cursor");
 
 			const config = writtenConfig(mockFs);
-			expect((config.servers as any)[IGNITEUI_SERVER_KEY]).toEqual({ type: "stdio", ...igniteuiServer, env });
+			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual({ type: "stdio", ...igniteuiServer, env });
 		});
 
 		it("does not rewrite a configured file whose formatting differs from the CLI's", () => {
 			const mockFs = createMockFs(JSON.stringify({
-				servers: {
+				mcpServers: {
 					[IGNITEUI_SERVER_KEY]: igniteuiServer,
 					[IGNITEUI_THEMING_SERVER_KEY]: igniteuiThemingServer
 				}
 			}));
 			App.container.set(FS_TOKEN, mockFs);
 
-			const result = addMcpServers("vscode");
+			const result = addMcpServers("cursor");
 
 			expect(result).toBe(false);
 			expect(mockFs.writeFile).not.toHaveBeenCalled();
@@ -1289,7 +1328,7 @@ describe("Unit - ai-config command", () => {
 			spyOn(Util, "canPrompt").and.returnValue(true);
 			spyOn(InquirerWrapper, "exclusiveCheckbox").and.returnValues(
 				Promise.resolve(["claude"]),
-				Promise.resolve(["vscode"])
+				Promise.resolve(["cursor"])
 			);
 
 			await aiConfig.default.handler({ _: ["ai-config"], $0: "ig", framework: "angular" });
@@ -1299,7 +1338,7 @@ describe("Unit - ai-config command", () => {
 				required: true
 			}));
 			expect(GoogleAnalytics.post).toHaveBeenCalledWith(jasmine.objectContaining({ t: "screenview", cd: "Ai Config" }));
-			expect(GoogleAnalytics.post).toHaveBeenCalledWith(jasmine.objectContaining({ t: "event", ea: "agent: claude; assistant: vscode", cd1: "angular" }));
+			expect(GoogleAnalytics.post).toHaveBeenCalledWith(jasmine.objectContaining({ t: "event", ea: "agent: claude; assistant: cursor", cd1: "angular" }));
 		});
 
 		it("uses defaults without prompting when canPrompt returns false", async () => {
@@ -1331,16 +1370,16 @@ describe("Unit - ai-config command", () => {
 			spyOn(Util, "canPrompt").and.returnValue(true);
 			spyOn(InquirerWrapper, "exclusiveCheckbox").and.returnValues(
 				Promise.resolve(["none"]),
-				Promise.resolve(["vscode"])
+				Promise.resolve(["cursor"])
 			);
 
 			await aiConfig.default.handler({ _: ["ai-config"], $0: "ig", framework: "angular" });
 
 			expect(mockFs.writeFile).toHaveBeenCalled();
 			const config = writtenConfig(mockFs);
-			expect(config.servers).toBeDefined();
+			expect(config.mcpServers).toBeDefined();
 			expect(GoogleAnalytics.post).toHaveBeenCalledWith(jasmine.objectContaining({ t: "screenview", cd: "Ai Config" }));
-			expect(GoogleAnalytics.post).toHaveBeenCalledWith(jasmine.objectContaining({ ea: "agent: none; assistant: vscode", cd1: "angular" }));
+			expect(GoogleAnalytics.post).toHaveBeenCalledWith(jasmine.objectContaining({ ea: "agent: none; assistant: cursor", cd1: "angular" }));
 			expect(InquirerWrapper.exclusiveCheckbox).toHaveBeenCalledTimes(2);
 			expect(
 				(Util.log as jasmine.Spy).calls.allArgs()
@@ -1354,7 +1393,7 @@ describe("Unit - ai-config command", () => {
 			spyOn(Util, "canPrompt").and.returnValue(true);
 			spyOn(InquirerWrapper, "exclusiveCheckbox").and.returnValues(
 				Promise.resolve(["claude", "cursor"]),
-				Promise.resolve(["vscode"])
+				Promise.resolve(["cursor"])
 			);
 
 			await aiConfig.default.handler({ _: ["ai-config"], $0: "ig", framework: "angular" });
@@ -1362,20 +1401,20 @@ describe("Unit - ai-config command", () => {
 			expect(InquirerWrapper.exclusiveCheckbox).toHaveBeenCalledWith(jasmine.objectContaining({
 				message: "Which AI agents do you want to generate skills and instructions for?"
 			}));
-			expect(GoogleAnalytics.post).toHaveBeenCalledWith(jasmine.objectContaining({ ea: "agent: claude, cursor; assistant: vscode", cd1: "angular" }));
+			expect(GoogleAnalytics.post).toHaveBeenCalledWith(jasmine.objectContaining({ ea: "agent: claude, cursor; assistant: cursor", cd1: "angular" }));
 		});
 
 		it("skips prompt when --agent is provided", async () => {
 			App.container.set(FS_TOKEN, createMockFs());
 			spyOn(Util, "canPrompt").and.returnValue(true);
-			spyOn(InquirerWrapper, "exclusiveCheckbox").and.returnValue(Promise.resolve(["vscode"]));
+			spyOn(InquirerWrapper, "exclusiveCheckbox").and.returnValue(Promise.resolve(["cursor"]));
 
 			await aiConfig.default.handler({ _: ["ai-config"], $0: "ig", agents: ["cursor"], framework: "angular" });
 
 			expect(InquirerWrapper.exclusiveCheckbox).not.toHaveBeenCalledWith(jasmine.objectContaining({
 				message: "Which AI agents do you want to generate skills and instructions for?"
 			}));
-			expect(GoogleAnalytics.post).toHaveBeenCalledWith(jasmine.objectContaining({ ea: "agent: cursor; assistant: vscode", cd1: "angular" }));
+			expect(GoogleAnalytics.post).toHaveBeenCalledWith(jasmine.objectContaining({ ea: "agent: cursor; assistant: cursor", cd1: "angular" }));
 		});
 
 		it("skips assistant prompt when --assistant is provided", async () => {
@@ -1393,7 +1432,7 @@ describe("Unit - ai-config command", () => {
 			spyOn(Util, "canPrompt").and.returnValue(true);
 			spyOn(InquirerWrapper, "exclusiveCheckbox").and.returnValues(
 				Promise.resolve(["claude"]),
-				Promise.resolve(["vscode"])
+				Promise.resolve(["cursor"])
 			);
 
 			await aiConfig.default.handler({ _: ["ai-config"], $0: "ig", framework: "angular" });
@@ -1416,7 +1455,136 @@ describe("Unit - ai-config command", () => {
 
 			expect(mockFs.writeFile).toHaveBeenCalledWith(".mcp.json", jasmine.any(String));
 			const config = writtenConfig(mockFs);
-			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
+			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual({ type: "stdio", ...igniteuiServer });
+		});
+
+		it("writes .mcp.json once for --assistants vscode generic and says vscode now uses .mcp.json", async () => {
+			const mockFs = createMockFs();
+			App.container.set(FS_TOKEN, mockFs);
+			spyOn(Util, "canPrompt").and.returnValue(false);
+
+			await aiConfig.default.handler({
+				_: ["ai-config"], $0: "ig", agents: ["none"], assistants: ["vscode", "generic"], framework: "angular"
+			});
+
+			const paths = (mockFs.writeFile as jasmine.Spy).calls.allArgs().map(args => args[0]);
+			expect(paths).toEqual([".mcp.json"]);
+			expect(writtenConfig(mockFs).mcpServers).toBeDefined();
+			expect(Util.log).toHaveBeenCalledWith("VS Code reads .mcp.json, so the vscode assistant now writes it instead of .vscode/mcp.json.");
+			expect(GoogleAnalytics.post).toHaveBeenCalledWith(jasmine.objectContaining({ ea: "agent: none; assistant: generic", cd1: "angular" }));
+		});
+
+		it("leaves out the vscode alias from the assistant prompt", async () => {
+			App.container.set(FS_TOKEN, createMockFs());
+			spyOn(Util, "canPrompt").and.returnValue(true);
+			const prompt = spyOn(InquirerWrapper, "exclusiveCheckbox").and.returnValue(Promise.resolve(["none"]));
+
+			await aiConfig.default.handler({ _: ["ai-config"], $0: "ig", framework: "angular" });
+
+			const values = prompt.calls.mostRecent().args[0].choices.map((choice: any) => choice.value);
+			expect(values).toEqual(["none", "generic", "cursor", "gemini", "junie"]);
+		});
+
+		it("does not mention vscode when none is passed with it", async () => {
+			const mockFs = createMockFs();
+			App.container.set(FS_TOKEN, mockFs);
+			spyOn(Util, "canPrompt").and.returnValue(false);
+
+			await aiConfig.default.handler({
+				_: ["ai-config"], $0: "ig", agents: ["none"], assistants: ["none", "vscode"], framework: "angular"
+			});
+
+			expect(mockFs.writeFile).not.toHaveBeenCalled();
+			expect(Util.log).not.toHaveBeenCalledWith(jasmine.stringContaining("vscode"));
+		});
+
+		describe("with a .vscode/mcp.json", () => {
+			const legacyDetail = ".vscode/mcp.json lists Ignite UI MCP servers, but VS Code reads it only in its deprecated Local harness. ";
+			const removeNote = legacyDetail + "Remove the Ignite UI servers from .vscode/mcp.json: .mcp.json lists them too.";
+			const addNote = legacyDetail + "Run: ig ai-config --assistants generic.";
+
+			/** A file system that keeps what is written, so the note sees the .mcp.json the run wrote */
+			function memoryFs(files: Record<string, object | string>): Map<string, string> {
+				const contents = new Map(Object.entries(files)
+					.map(([file, content]) => [file, typeof content === "string" ? content : JSON.stringify(content)]));
+				const mockFs = createMockFs();
+				(mockFs.fileExists as jasmine.Spy).and.callFake((p: string) => contents.has(p));
+				(mockFs.readFile as jasmine.Spy).and.callFake((p: string) => {
+					if (!contents.has(p)) {
+						throw new Error("ENOENT");
+					}
+					return contents.get(p);
+				});
+				(mockFs.writeFile as jasmine.Spy).and.callFake((p: string, content: string) => contents.set(p, content));
+				App.container.set(FS_TOKEN, mockFs);
+				spyOn(Util, "canPrompt").and.returnValue(false);
+				return contents;
+			}
+
+			async function run(assistants: string[]): Promise<void> {
+				await aiConfig.default.handler({ _: ["ai-config"], $0: "ig", agents: ["none"], assistants, framework: "angular" });
+			}
+
+			it("says the Ignite UI servers can be removed from it after writing .mcp.json, and leaves it as it is", async () => {
+				const legacy = { servers: { [IGNITEUI_SERVER_KEY]: igniteuiCliServer } };
+				const files = memoryFs({ ".vscode/mcp.json": legacy });
+
+				await run(["generic"]);
+
+				expect([...files.keys()]).toEqual([".vscode/mcp.json", ".mcp.json"]);
+				expect(files.get(".vscode/mcp.json")).toBe(JSON.stringify(legacy));
+				expect(Util.log).toHaveBeenCalledWith(removeNote);
+			});
+
+			it("says the Ignite UI servers can be removed from it when .mcp.json already lists them", async () => {
+				memoryFs({
+					".vscode/mcp.json": { servers: { [IGNITEUI_SERVER_KEY]: igniteuiCliServer } },
+					".mcp.json": { mcpServers: { [IGNITEUI_SERVER_KEY]: igniteuiServer, [IGNITEUI_THEMING_SERVER_KEY]: igniteuiThemingServer } }
+				});
+
+				await run(["cursor"]);
+
+				expect(Util.log).toHaveBeenCalledWith(removeNote);
+			});
+
+			it("suggests --assistants generic when .mcp.json does not list the servers", async () => {
+				memoryFs({
+					".vscode/mcp.json": { servers: { [IGNITEUI_THEMING_SERVER_KEY]: igniteuiThemingServer } },
+					".mcp.json": { mcpServers: { [IGNITEUI_SERVER_KEY]: igniteuiServer } }
+				});
+
+				await run(["cursor"]);
+
+				expect(Util.log).toHaveBeenCalledWith(addNote);
+			});
+
+			it("asks to fix the JSON of .mcp.json before adding the servers to it", async () => {
+				memoryFs({
+					".vscode/mcp.json": { servers: { [IGNITEUI_SERVER_KEY]: igniteuiCliServer } },
+					".mcp.json": `{ "mcpServers": {`
+				});
+
+				await run(["cursor"]);
+
+				expect(Util.log).toHaveBeenCalledWith(legacyDetail + "Fix .mcp.json, then run: ig ai-config --assistants generic.");
+			});
+
+			it("says nothing when none is passed", async () => {
+				const files = memoryFs({ ".vscode/mcp.json": { servers: { [IGNITEUI_SERVER_KEY]: igniteuiCliServer } } });
+
+				await run(["none"]);
+
+				expect([...files.keys()]).toEqual([".vscode/mcp.json"]);
+				expect(Util.log).not.toHaveBeenCalledWith(jasmine.stringContaining(".vscode/mcp.json lists"));
+			});
+
+			it("says nothing when it lists no Ignite UI server", async () => {
+				memoryFs({ ".vscode/mcp.json": { servers: { other: { command: "node", args: ["server.js"] } } } });
+
+				await run(["generic"]);
+
+				expect(Util.log).not.toHaveBeenCalledWith(jasmine.stringContaining(".vscode/mcp.json lists"));
+			});
 		});
 
 		it("logs and returns early when framework is jquery", async () => {

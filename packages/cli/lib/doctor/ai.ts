@@ -1,5 +1,6 @@
 import {
-	AI_AGENT_CHOICES, App, FS_TOKEN, getInstructionFilePath, getMcpConfigStatus, getSkillsDir, IFileSystem
+	AI_AGENT_CHOICES, App, FS_TOKEN, getInstructionFilePath, getLegacyMcpConfigReport, getMcpConfigStatus, getSkillsDir, IFileSystem,
+	McpConfigStatus
 } from "@igniteui/cli-core";
 import { default as doc } from "../commands/doc";
 import { resolveMcpServerEntry } from "../commands/mcp";
@@ -27,10 +28,21 @@ export async function checkBundledServer(context: DoctorContext): Promise<CheckR
 }
 
 export function checkMcpConfig(): CheckResult {
-	const id = "mcp-config";
 	const configs = getMcpConfigStatus();
+	const legacy = getLegacyMcpConfigReport({ configs });
+	if (!legacy) {
+		return checkMcpConfigFiles(configs);
+	}
+	// The legacy fix runs ai-config for .mcp.json, which does what AI_CONFIG_FIX would; an invalid file is fixed first
+	const result = checkMcpConfigFiles(configs, legacy.fix);
+	return { ...result, status: "warn", detail: `${result.detail}; ${legacy.detail}`, fix: result.fix ?? legacy.fix };
+}
+
+/** @param aiConfigFix the fix for a project that needs `ig ai-config` to write the servers */
+function checkMcpConfigFiles(configs: McpConfigStatus[], aiConfigFix = AI_CONFIG_FIX): CheckResult {
+	const id = "mcp-config";
 	if (!configs.length) {
-		return { id, group: GROUP, status: "warn", detail: "No MCP configuration file found", fix: AI_CONFIG_FIX };
+		return { id, group: GROUP, status: "warn", detail: "No MCP configuration file found", fix: aiConfigFix };
 	}
 	const complete = configs.filter(x => !x.missingServers.length);
 	if (!complete.length) {
@@ -40,7 +52,7 @@ export function checkMcpConfig(): CheckResult {
 			detail: configs
 				.map(x => x.invalid ? `${x.mcpFilePath} is not a valid MCP configuration` : `${x.mcpFilePath} lacks ${x.missingServers.join(", ")}`)
 				.join("; "),
-			fix: invalid.length ? `Fix ${invalid.map(x => x.mcpFilePath).join(", ")}` : AI_CONFIG_FIX
+			fix: invalid.length ? `Fix ${invalid.map(x => x.mcpFilePath).join(", ")}` : aiConfigFix
 		};
 	}
 	return {

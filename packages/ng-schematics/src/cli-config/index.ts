@@ -2,7 +2,7 @@ import * as ts from "typescript";
 import { DependencyNotFoundException } from "@angular-devkit/core";
 import { chain, FileDoesNotExistException, Rule, SchematicContext, Tree } from "@angular-devkit/schematics";
 import { RunSchematicTask } from "@angular-devkit/schematics/tasks";
-import { addClassToBody, addMcpServers, AIAgentTarget, AiCodingAssistant, App, copyAgentInstructionFiles, copyAISkillsToProject, FormatSettings, InvalidMcpConfigError, McpServerEntry, NPM_ANGULAR, resolvePackage, TEMPLATE_MANAGER, TypeScriptAstTransformer, TypeScriptUtils } from "@igniteui/cli-core";
+import { addClassToBody, AIAgentTarget, AiCodingAssistantOption, App, configureMcpServers, copyAgentInstructionFiles, copyAISkillsToProject, FormatSettings, McpServerEntry, NPM_ANGULAR, resolvePackage, TEMPLATE_MANAGER, TypeScriptAstTransformer, TypeScriptUtils } from "@igniteui/cli-core";
 import { AngularTypeScriptFileUpdate, SKIP_AI_CONFIG_ENV } from "@igniteui/angular-templates";
 import { createCliConfig } from "../utils/cli-config";
 import { setVirtual } from "../utils/NgFileSystem";
@@ -120,7 +120,7 @@ function appInit(tree: Tree) {
 	setVirtual(tree);
 }
 
-function aiConfig({ init, agents, assistants }: { init: boolean; agents: AIAgentTarget[]; assistants: AiCodingAssistant[] }): Rule {
+function aiConfig({ init, agents, assistants }: { init: boolean; agents: AIAgentTarget[]; assistants: AiCodingAssistantOption[] }): Rule {
 	return (tree: Tree, context: SchematicContext) => {
 		if (init) {
 			appInit(tree);
@@ -135,17 +135,9 @@ function aiConfig({ init, agents, assistants }: { init: boolean; agents: AIAgent
 			}
 		};
 
-		for (const assistant of assistants) {
-			try {
-				addMcpServers(assistant, angularCliServer);
-			} catch (error) {
-				if (error instanceof InvalidMcpConfigError) {
-					context.logger.warn(error.message);
-					continue;
-				}
-				throw error;
-			}
-		}
+		const { notes, errors } = configureMcpServers(assistants, "ng g @igniteui/angular-schematics:ai-config", angularCliServer);
+		errors.forEach(message => context.logger.warn(message));
+		notes.forEach(note => context.logger.info(note));
 	};
 }
 
@@ -154,7 +146,7 @@ export function addAIConfig(options: { agents?: AIAgentTarget[]; assistants?: st
 	const selected = options.agents?.length ? options.agents : [] as AIAgentTarget[];
 	const agents = selected.includes("none" as any) ? [] : selected;
 	const selectedAssistants = options.assistants?.length ? options.assistants : [];
-	const assistants = (selectedAssistants.includes("none")? [] : selectedAssistants) as AiCodingAssistant[];
+	const assistants = selectedAssistants as AiCodingAssistantOption[];
 	return aiConfig({ init: true, agents, assistants });
 }
 
