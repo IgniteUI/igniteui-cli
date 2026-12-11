@@ -551,9 +551,9 @@ describe("Unit - Doctor", () => {
 			mockFileSystem({ ".mcp.json": `{ "mcpServers": {`, ".vscode/mcp.json": { servers: MCP_SERVERS } });
 			expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
 				status: "warn",
-				detail: ".mcp.json is not valid JSON; " +
+				detail: ".mcp.json is not a valid MCP configuration; " +
 					".vscode/mcp.json lists Ignite UI MCP servers, but VS Code reads it only in its deprecated Local harness",
-				fix: "Fix the JSON in .mcp.json"
+				fix: "Fix .mcp.json"
 			}));
 		});
 		it("asks to fix the JSON of .mcp.json when another configuration is complete", () => {
@@ -566,7 +566,7 @@ describe("Unit - Doctor", () => {
 				status: "warn",
 				detail: "Ignite UI MCP servers configured in .cursor/mcp.json; " +
 					".vscode/mcp.json lists Ignite UI MCP servers, but VS Code reads it only in its deprecated Local harness",
-				fix: "Fix the JSON in .mcp.json, then run: ig ai-config --assistants generic"
+				fix: "Fix .mcp.json, then run: ig ai-config --assistants generic"
 			}));
 		});
 		it("ignores a .vscode/mcp.json without Ignite UI servers", () => {
