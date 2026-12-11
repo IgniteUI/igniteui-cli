@@ -32,8 +32,9 @@ import { ArgumentsCamelCase, CommandModule } from "yargs";
  * @returns the assistants configured
  */
 export function configureMCP(assistants: AiCodingAssistantOption[]): AiCodingAssistant[] {
-	const { configured, notes } = configureMcpServers(assistants, "ig ai-config");
-	if (!configured.length) {
+	const { configured, notes, errors } = configureMcpServers(assistants, "ig ai-config");
+	errors.forEach(message => Util.warn(message, "yellow"));
+	if (!configured.length && !errors.length) {
 		Util.log("No MCP configuration selected. Skipping.");
 	}
 	for (const { assistant, modified } of configured) {

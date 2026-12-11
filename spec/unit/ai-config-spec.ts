@@ -3,7 +3,7 @@ import { App, Config, FS_TOKEN, FsFileSystem, GoogleAnalytics, IFileSystem, Inqu
 import * as coreDetect from "../../packages/core/util/detect-framework";
 import { configureMCP, configureSkills, configureInstructions } from "../../packages/cli/lib/commands/ai-config";
 import * as aiConfig  from "../../packages/cli/lib/commands/ai-config";
-import { addMcpServers } from "../../packages/core/util/mcp-config";
+import { addMcpServers, InvalidMcpConfigError } from "../../packages/core/util/mcp-config";
 import { applyExclusiveToggle, exclusiveCheckbox, exclusiveCheckboxTesting } from "../../packages/core/prompt/ExclusiveCheckbox";
 import { InquirerWrapper as LocalInquirerWrapper, inquirerWrapperTesting } from "../../packages/core/prompt/InquirerWrapper";
 import { Separator } from "@inquirer/prompts";
@@ -102,6 +102,99 @@ describe("Unit - ai-config command", () => {
 			expect((config.mcpServers as any)["other-server"]).toEqual(thirdPartyServer);
 			expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual({ ...igniteuiServer, type: "stdio" });
 			expect((config.mcpServers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual({ ...igniteuiThemingServer, type: "stdio" });
+		});
+
+		for (const [description, content] of [
+			["whitespace only", " \n\n"],
+			["comments only", "// todo\n/* nothing yet */\n"],
+			["null", "null\n"]
+		]) {
+			it(`writes a new config when the existing file holds ${description}`, () => {
+				const mockFs = createMockFs(content);
+				App.container.set(FS_TOKEN, mockFs);
+
+				const result = addMcpServers("generic");
+
+				expect(result).toBe(true);
+				expect(mockFs.writeFile).toHaveBeenCalledWith(".mcp.json", jasmine.any(String));
+				const config = writtenConfig(mockFs);
+				expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual({ type: "stdio", ...igniteuiServer });
+				expect((config.mcpServers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual({ type: "stdio", ...igniteuiThemingServer });
+			});
+
+			it(`writes a new mcpServers config when the existing file holds ${description}`, () => {
+				const mockFs = createMockFs(content);
+				App.container.set(FS_TOKEN, mockFs);
+
+				const result = addMcpServers("cursor");
+
+				expect(result).toBe(true);
+				expect(mockFs.writeFile).toHaveBeenCalledWith(".cursor/mcp.json", jasmine.any(String));
+				const config = writtenConfig(mockFs);
+				expect((config.mcpServers as any)[IGNITEUI_SERVER_KEY]).toEqual(igniteuiServer);
+				expect((config.mcpServers as any)[IGNITEUI_THEMING_SERVER_KEY]).toEqual(igniteuiThemingServer);
+			});
+		}
+
+		for (const [description, content] of [
+			["a truncated object", "{ \"mcpServers\": {"],
+			["a missing comma", "{ \"mcpServers\": { \"a\": {} \"b\": {} } }"],
+			["punctuation only", "}"],
+			["a stray comma", ","],
+			["an array server entry", "{ \"mcpServers\": [] }"],
+			["a string server entry", "{ \"mcpServers\": \"x\" }"],
+			["a null server entry", "{ \"mcpServers\": null }"],
+			["an array root", "[]"],
+			["a number root", "42"]
+		]) {
+			it(`throws and does not write when the existing file holds ${description}`, () => {
+				const mockFs = createMockFs(content);
+				App.container.set(FS_TOKEN, mockFs);
+
+				expect(() => addMcpServers("generic")).toThrowError(InvalidMcpConfigError, /\.mcp\.json/);
+				expect(mockFs.writeFile).not.toHaveBeenCalled();
+			});
+		}
+
+		it("updates a file that starts with a UTF-8 BOM and keeps the BOM and the existing servers", () => {
+			const other = { command: "x", args: [] };
+			const mockFs = createMockFs("\uFEFF{ \"mcpServers\": { \"other\": { \"command\": \"x\", \"args\": [] } } }");
+			App.container.set(FS_TOKEN, mockFs);
+
+			expect(addMcpServers("generic")).toBe(true);
+
+			const written = (mockFs.writeFile as jasmine.Spy).calls.mostRecent().args[1] as string;
+			expect(written.startsWith("\uFEFF")).toBe(true);
+			const config = JSON.parse(written.slice(1));
+			expect(config.mcpServers.other).toEqual(other);
+			expect(config.mcpServers[IGNITEUI_SERVER_KEY]).toEqual({ type: "stdio", ...igniteuiServer });
+			expect(config.mcpServers[IGNITEUI_THEMING_SERVER_KEY]).toEqual({ type: "stdio", ...igniteuiThemingServer });
+		});
+
+		it("still updates a file with comments and trailing commas", () => {
+			const mockFs = createMockFs("{\n// mine\n\"mcpServers\": { \"other\": { \"command\": \"x\", \"args\": [], }, },\n}");
+			App.container.set(FS_TOKEN, mockFs);
+
+			expect(addMcpServers("generic")).toBe(true);
+			expect(mockFs.writeFile).toHaveBeenCalled();
+		});
+
+		it("configureMCP warns about an invalid file and still configures the other assistants", () => {
+			spyOn(Util, "warn");
+			const mockFs = createMockFs();
+			(mockFs.readFile as jasmine.Spy).and.callFake((p: string) => {
+				if (p === ".mcp.json") {
+					return "{ \"mcpServers\": {";
+				}
+				throw new Error("ENOENT");
+			});
+			App.container.set(FS_TOKEN, mockFs);
+
+			configureMCP(["generic", "cursor"]);
+
+			expect(Util.warn).toHaveBeenCalledWith(jasmine.stringContaining(".mcp.json"), "yellow");
+			expect(mockFs.writeFile).toHaveBeenCalledTimes(1);
+			expect(mockFs.writeFile).toHaveBeenCalledWith(".cursor/mcp.json", jasmine.any(String));
 		});
 
 		it("writes .mcp.json for the vscode alias that callers built against earlier versions pass", () => {
@@ -1561,7 +1654,7 @@ describe("Unit - ai-config command", () => {
 
 				await run(["cursor"]);
 
-				expect(Util.log).toHaveBeenCalledWith(legacyDetail + "Fix the JSON in .mcp.json, then run: ig ai-config --assistants generic.");
+				expect(Util.log).toHaveBeenCalledWith(legacyDetail + "Fix .mcp.json, then run: ig ai-config --assistants generic.");
 			});
 
 			it("says nothing when none is passed", async () => {

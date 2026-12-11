@@ -136,7 +136,8 @@ function aiConfig({ init, agents, assistants }: { init: boolean; agents: AIAgent
 			}
 		};
 
-		const { notes } = configureMcpServers(assistants, "ng g @igniteui/angular-schematics:ai-config", angularCliServer);
+		const { notes, errors } = configureMcpServers(assistants, "ng g @igniteui/angular-schematics:ai-config", angularCliServer);
+		errors.forEach(message => context.logger.warn(message));
 		notes.forEach(note => context.logger.info(note));
 	};
 }

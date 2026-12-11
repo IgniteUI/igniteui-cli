@@ -33,7 +33,7 @@ export function checkMcpConfig(): CheckResult {
 	if (!legacy) {
 		return checkMcpConfigFiles(configs);
 	}
-	// The legacy fix runs ai-config for .mcp.json, which does what AI_CONFIG_FIX would; a JSON error is fixed first
+	// The legacy fix runs ai-config for .mcp.json, which does what AI_CONFIG_FIX would; an invalid file is fixed first
 	const result = checkMcpConfigFiles(configs, legacy.fix);
 	return { ...result, status: "warn", detail: `${result.detail}; ${legacy.detail}`, fix: result.fix ?? legacy.fix };
 }
@@ -50,9 +50,9 @@ function checkMcpConfigFiles(configs: McpConfigStatus[], aiConfigFix = AI_CONFIG
 		return {
 			id, group: GROUP, status: "warn",
 			detail: configs
-				.map(x => x.invalid ? `${x.mcpFilePath} is not valid JSON` : `${x.mcpFilePath} lacks ${x.missingServers.join(", ")}`)
+				.map(x => x.invalid ? `${x.mcpFilePath} is not a valid MCP configuration` : `${x.mcpFilePath} lacks ${x.missingServers.join(", ")}`)
 				.join("; "),
-			fix: invalid.length ? `Fix the JSON in ${invalid.map(x => x.mcpFilePath).join(", ")}` : aiConfigFix
+			fix: invalid.length ? `Fix ${invalid.map(x => x.mcpFilePath).join(", ")}` : aiConfigFix
 		};
 	}
 	return {
