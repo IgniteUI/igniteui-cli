@@ -215,12 +215,13 @@ To deploy this server:
 
 Build: Compile the TypeScript source into the `dist/` directory.
 
-**VS Code** → `.vscode/mcp.json`
+**VS Code** → `.mcp.json` in the workspace root
 
 ```json
 {
-  "servers": {
+  "mcpServers": {
     "igniteui-cli": {
+      "type": "stdio",
       "command": "npx",
       "args": ["-y", "@igniteui/mcp-server"]
     }

@@ -1,5 +1,5 @@
 import {
-	AIAgentTarget, AiCodingAssistant, describeRegistryNew, getConfiguredRegistries, GoogleAnalytics, InquirerWrapper, PackageManager,
+	AIAgentTarget, type AiCodingAssistantOption, describeRegistryNew, getConfiguredRegistries, GoogleAnalytics, InquirerWrapper, PackageManager,
 	planRegistryNew, ProjectConfig, REGISTRY_CUSTOM_FRAMEWORK, RegistryError, RegistryNewPlan, resolveRegistry, Util, writeRegistryProject
 } from "@igniteui/cli-core";
 import { configure, configureSkills } from "./ai-config";
@@ -13,7 +13,7 @@ export interface RegistryProjectOptions {
 	skipInstall?: boolean;
 	skipGit?: boolean;
 	agents?: (AIAgentTarget | "none")[];
-	assistants?: (AiCodingAssistant | "none")[];
+	assistants?: AiCodingAssistantOption[];
 }
 
 /** Fails without `Util.error`, which sends its message, here with template and registry names, to analytics */

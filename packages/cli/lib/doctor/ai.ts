@@ -1,5 +1,6 @@
 import {
-	AI_AGENT_CHOICES, App, FS_TOKEN, getInstructionFilePath, getMcpConfigStatus, getSkillsDir, IFileSystem
+	AI_AGENT_CHOICES, AI_LEGACY_LOCATIONS, type AILegacyLocation, App, FS_TOKEN, getInstructionFilePaths, getLegacyMcpConfigReport,
+	getMcpConfigStatus, getSkillsDirs, holdsIgniteUIInstructions, holdsIgniteUISkills, IFileSystem, McpConfigStatus
 } from "@igniteui/cli-core";
 import { default as doc } from "../commands/doc";
 import { resolveMcpServerEntry } from "../commands/mcp";
@@ -27,10 +28,21 @@ export async function checkBundledServer(context: DoctorContext): Promise<CheckR
 }
 
 export function checkMcpConfig(): CheckResult {
-	const id = "mcp-config";
 	const configs = getMcpConfigStatus();
+	const legacy = getLegacyMcpConfigReport({ configs });
+	if (!legacy) {
+		return checkMcpConfigFiles(configs);
+	}
+	// The legacy fix runs ai-config for .mcp.json, which does what AI_CONFIG_FIX would; an invalid file is fixed first
+	const result = checkMcpConfigFiles(configs, legacy.fix);
+	return { ...result, status: "warn", detail: `${result.detail}; ${legacy.detail}`, fix: result.fix ?? legacy.fix };
+}
+
+/** @param aiConfigFix the fix for a project that needs `ig ai-config` to write the servers */
+function checkMcpConfigFiles(configs: McpConfigStatus[], aiConfigFix = AI_CONFIG_FIX): CheckResult {
+	const id = "mcp-config";
 	if (!configs.length) {
-		return { id, group: GROUP, status: "warn", detail: "No MCP configuration file found", fix: AI_CONFIG_FIX };
+		return { id, group: GROUP, status: "warn", detail: "No MCP configuration file found", fix: aiConfigFix };
 	}
 	const complete = configs.filter(x => !x.missingServers.length);
 	if (!complete.length) {
@@ -40,7 +52,7 @@ export function checkMcpConfig(): CheckResult {
 			detail: configs
 				.map(x => x.invalid ? `${x.mcpFilePath} is not a valid MCP configuration` : `${x.mcpFilePath} lacks ${x.missingServers.join(", ")}`)
 				.join("; "),
-			fix: invalid.length ? `Fix ${invalid.map(x => x.mcpFilePath).join(", ")}` : AI_CONFIG_FIX
+			fix: invalid.length ? `Fix ${invalid.map(x => x.mcpFilePath).join(", ")}` : aiConfigFix
 		};
 	}
 	return {
@@ -49,20 +61,48 @@ export function checkMcpConfig(): CheckResult {
 	};
 }
 
+/**
+ * Checks the instruction files or the skills folders: ok when one exists, unless earlier versions of ig ai-config wrote
+ * Ignite UI files for an agent to a location whose replacement is missing, so that agent has only the old copy.
+ */
+function checkAILocations(options: {
+	id: string; kind: AILegacyLocation["kind"]; label: string; none: string;
+	locations: string[]; exists: (path: string) => boolean; holdsIgniteUI: (path: string) => boolean;
+}): CheckResult {
+	const { id, kind, label, none, locations, exists, holdsIgniteUI } = options;
+	const outdated = AI_LEGACY_LOCATIONS
+		.filter(l => l.kind === kind && !exists(l.replacement) && holdsIgniteUI(l.path));
+	if (outdated.length) {
+		return {
+			id, group: GROUP, status: "warn", fix: AI_CONFIG_FIX,
+			detail: outdated.map(l => `${label} in ${l.path}, where earlier versions of ig ai-config wrote them, and not in ${l.replacement}`)
+				.join("; ")
+		};
+	}
+	const found = locations.filter(exists);
+	return found.length
+		? { id, group: GROUP, status: "ok", detail: `${label}: ${found.join(", ")}` }
+		: { id, group: GROUP, status: "warn", detail: none, fix: AI_CONFIG_FIX };
+}
+
 export function checkInstructions(): CheckResult {
 	const fileSystem = App.container.get<IFileSystem>(FS_TOKEN);
-	const found = AI_AGENT_CHOICES.map(getInstructionFilePath).filter(file => fileSystem.fileExists(file));
-	return found.length
-		? { id: "ai-instructions", group: GROUP, status: "ok", detail: `Instructions: ${found.join(", ")}` }
-		: { id: "ai-instructions", group: GROUP, status: "warn", detail: "No agent instruction file found", fix: AI_CONFIG_FIX };
+	return checkAILocations({
+		id: "ai-instructions", kind: "instructionFile", label: "Instructions", none: "No agent instruction file found",
+		locations: getInstructionFilePaths(AI_AGENT_CHOICES),
+		exists: file => fileSystem.fileExists(file),
+		holdsIgniteUI: file => holdsIgniteUIInstructions(fileSystem, file)
+	});
 }
 
 export function checkSkills(): CheckResult {
 	const fileSystem = App.container.get<IFileSystem>(FS_TOKEN);
-	const found = AI_AGENT_CHOICES.map(getSkillsDir).filter(dir => fileSystem.directoryExists(dir));
-	return found.length
-		? { id: "ai-skills", group: GROUP, status: "ok", detail: `Skills: ${found.join(", ")}` }
-		: { id: "ai-skills", group: GROUP, status: "warn", detail: "No agent skills folder found", fix: AI_CONFIG_FIX };
+	return checkAILocations({
+		id: "ai-skills", kind: "skillsDir", label: "Skills", none: "No agent skills folder found",
+		locations: getSkillsDirs(AI_AGENT_CHOICES),
+		exists: dir => fileSystem.directoryExists(dir),
+		holdsIgniteUI: dir => holdsIgniteUISkills(fileSystem, dir)
+	});
 }
 
 export async function aiChecks(context: DoctorContext): Promise<CheckResult[]> {

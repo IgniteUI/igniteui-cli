@@ -45,7 +45,7 @@ function mockFileSystem(files: Record<string, string | object> = {}, dirs: strin
 		},
 		writeFile: () => fail("the doctor must not write files"),
 		directoryExists: (dirPath) => dirs.includes(dirPath),
-		glob: () => []
+		glob: (dirPath) => Object.keys(files).filter(key => key.startsWith(`${dirPath}/`))
 	};
 	const getProjectLibrary = jasmine.createSpy("getProjectLibrary").and.callFake(
 		(framework: string, type?: string) => framework === "angular" && (!type || type === "igx-ts")
@@ -605,10 +605,10 @@ describe("Unit - Doctor", () => {
 			expect(checkMcpConfig()).toEqual(jasmine.objectContaining({ status: "warn", fix: "Run: ig ai-config" }));
 		});
 		it("warns when a configuration lacks an Ignite UI server", () => {
-			mockFileSystem({ ".vscode/mcp.json": { servers: { "igniteui-cli": MCP_SERVERS["igniteui-cli"] } } });
+			mockFileSystem({ ".cursor/mcp.json": { mcpServers: { "igniteui-cli": MCP_SERVERS["igniteui-cli"] } } });
 			const result = checkMcpConfig();
 			expect(result.status).toBe("warn");
-			expect(result.detail).toBe(".vscode/mcp.json lacks igniteui-theming");
+			expect(result.detail).toBe(".cursor/mcp.json lacks igniteui-theming");
 		});
 		it("passes with the Ignite UI servers configured", () => {
 			mockFileSystem({ ".mcp.json": `{ // comment\n "mcpServers": ${JSON.stringify(MCP_SERVERS)} }` });
@@ -668,14 +668,121 @@ describe("Unit - Doctor", () => {
 			expect(checkInstructions()).toEqual(jasmine.objectContaining({ status: "ok", detail: "Instructions: .claude/CLAUDE.md" }));
 			expect(checkSkills()).toEqual(jasmine.objectContaining({ status: "ok", detail: "Skills: .claude/skills" }));
 		});
+		it("warns when Ignite UI files are only where earlier versions wrote them", () => {
+			mockFileSystem({
+				".cursor/rules/cursor.mdc": "Use the igniteui-angular components.",
+				".cursor/skills/igniteui-angular-grids/SKILL.md": "# Grids"
+			}, [".cursor/skills"]);
+			expect(checkInstructions()).toEqual(jasmine.objectContaining({
+				status: "warn", fix: "Run: ig ai-config",
+				detail: "Instructions in .cursor/rules/cursor.mdc, where earlier versions of ig ai-config wrote them, and not in AGENTS.md"
+			}));
+			expect(checkSkills()).toEqual(jasmine.objectContaining({
+				status: "warn", fix: "Run: ig ai-config",
+				detail: "Skills in .cursor/skills, where earlier versions of ig ai-config wrote them, and not in .agents/skills"
+			}));
+		});
+		it("warns for an agent whose replacement is missing, also when another agent's files exist", () => {
+			mockFileSystem({ ".claude/CLAUDE.md": "# rules", ".gemini/GEMINI.md": "Use Ignite UI for React." }, [".claude/skills"]);
+			expect(checkInstructions()).toEqual(jasmine.objectContaining({
+				status: "warn",
+				detail: "Instructions in .gemini/GEMINI.md, where earlier versions of ig ai-config wrote them, and not in GEMINI.md"
+			}));
+			expect(checkSkills()).toEqual(jasmine.objectContaining({ status: "ok", detail: "Skills: .claude/skills" }));
+		});
+		it("ignores a user's own files in the locations earlier versions wrote", () => {
+			mockFileSystem({ ".junie/guidelines.md": "# Our team's rules", ".cursor/skills/my-skill/SKILL.md": "# Mine" }, [".cursor/skills"]);
+			expect(checkInstructions()).toEqual(jasmine.objectContaining({ status: "warn", detail: "No agent instruction file found" }));
+			expect(checkSkills()).toEqual(jasmine.objectContaining({ status: "warn", detail: "No agent skills folder found" }));
+		});
+		it("does not mention the locations of earlier versions when their replacements exist", () => {
+			mockFileSystem({
+				"AGENTS.md": "# rules", ".junie/guidelines.md": "Use igniteui-react.",
+				".junie/skills/igniteui-react-components/SKILL.md": "# Components"
+			}, [".agents/skills", ".junie/skills"]);
+			expect(checkInstructions()).toEqual(jasmine.objectContaining({ status: "ok", detail: "Instructions: AGENTS.md" }));
+			expect(checkSkills()).toEqual(jasmine.objectContaining({ status: "ok", detail: "Skills: .agents/skills" }));
+		});
 		it("passes when one configuration is complete and another is not", () => {
 			mockFileSystem({
-				".vscode/mcp.json": { servers: MCP_SERVERS },
+				".cursor/mcp.json": { mcpServers: MCP_SERVERS },
 				".gemini/settings.json": { theme: "dark" }
 			});
 			expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
-				status: "ok", detail: "Ignite UI MCP servers configured in .vscode/mcp.json"
+				status: "ok", detail: "Ignite UI MCP servers configured in .cursor/mcp.json"
 			}));
+		});
+		it("warns when only .vscode/mcp.json lists the Ignite UI servers", () => {
+			mockFileSystem({ ".vscode/mcp.json": { servers: MCP_SERVERS } });
+			expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
+				status: "warn",
+				detail: "No MCP configuration file found; " +
+					".vscode/mcp.json lists Ignite UI MCP servers, but VS Code reads it only in its deprecated Local harness",
+				fix: "Run: ig ai-config --assistants generic"
+
+			}));
+		});
+		it("warns about .vscode/mcp.json next to a complete .mcp.json", () => {
+			mockFileSystem({ ".mcp.json": { mcpServers: MCP_SERVERS }, ".vscode/mcp.json": { servers: MCP_SERVERS } });
+			expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
+				status: "warn",
+				detail: "Ignite UI MCP servers configured in .mcp.json; " +
+					".vscode/mcp.json lists Ignite UI MCP servers, but VS Code reads it only in its deprecated Local harness",
+				fix: "Remove the Ignite UI servers from .vscode/mcp.json: .mcp.json lists them too"
+			}));
+		});
+		it("suggests .mcp.json, not removing .vscode/mcp.json, when only another configuration is complete", () => {
+			mockFileSystem({ ".cursor/mcp.json": { mcpServers: MCP_SERVERS }, ".vscode/mcp.json": { servers: MCP_SERVERS } });
+			expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
+				status: "warn",
+				detail: "Ignite UI MCP servers configured in .cursor/mcp.json; " +
+					".vscode/mcp.json lists Ignite UI MCP servers, but VS Code reads it only in its deprecated Local harness",
+				fix: "Run: ig ai-config --assistants generic"
+
+			}));
+		});
+		it("adds the .vscode/mcp.json note to an incomplete configuration", () => {
+			mockFileSystem({
+				".mcp.json": { mcpServers: { "igniteui-cli": MCP_SERVERS["igniteui-cli"] } },
+				".vscode/mcp.json": { servers: MCP_SERVERS }
+			});
+			expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
+				status: "warn",
+				detail: ".mcp.json lacks igniteui-theming; " +
+					".vscode/mcp.json lists Ignite UI MCP servers, but VS Code reads it only in its deprecated Local harness",
+				fix: "Run: ig ai-config --assistants generic"
+
+			}));
+		});
+		it("asks to fix the JSON first when .vscode/mcp.json lists the servers", () => {
+			mockFileSystem({ ".mcp.json": `{ "mcpServers": {`, ".vscode/mcp.json": { servers: MCP_SERVERS } });
+			expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
+				status: "warn",
+				detail: ".mcp.json is not a valid MCP configuration; " +
+					".vscode/mcp.json lists Ignite UI MCP servers, but VS Code reads it only in its deprecated Local harness",
+				fix: "Fix .mcp.json"
+			}));
+		});
+		it("asks to fix the JSON of .mcp.json when another configuration is complete", () => {
+			mockFileSystem({
+				".mcp.json": `{ "mcpServers": {`,
+				".cursor/mcp.json": { mcpServers: MCP_SERVERS },
+				".vscode/mcp.json": { servers: MCP_SERVERS }
+			});
+			expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
+				status: "warn",
+				detail: "Ignite UI MCP servers configured in .cursor/mcp.json; " +
+					".vscode/mcp.json lists Ignite UI MCP servers, but VS Code reads it only in its deprecated Local harness",
+				fix: "Fix .mcp.json, then run: ig ai-config --assistants generic"
+			}));
+		});
+		it("ignores a .vscode/mcp.json without Ignite UI servers", () => {
+			mockFileSystem({ ".mcp.json": { mcpServers: MCP_SERVERS }, ".vscode/mcp.json": { servers: { other: { command: "node" } } } });
+			expect(checkMcpConfig().status).toBe("ok");
+		});
+		it("ignores a .vscode/mcp.json with syntax errors", () => {
+			mockFileSystem({ ".mcp.json": { mcpServers: MCP_SERVERS }, ".vscode/mcp.json": `{ "servers": ${JSON.stringify(MCP_SERVERS)}` });
+			expect(checkMcpConfig().status).toBe("ok");
 		});
 		it("checks only the bundled server outside a project and for jQuery", async () => {
 			mockFileSystem();

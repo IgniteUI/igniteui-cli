@@ -72,10 +72,10 @@ Local mode requires `dist/igniteui-docs.db`. Run the pipeline and `npm run build
 
 To use the server with an MCP client (VS Code, Claude Desktop, Cursor, etc.), add it to your MCP configuration file.
 
-**VS Code** (`.vscode/mcp.json`):
+**VS Code** (`.mcp.json` in the workspace root):
 ```json
 {
-  "servers": {
+  "mcpServers": {
     "igniteui-cli": {
       "type": "stdio",
       "command": "node",

@@ -1,42 +1,44 @@
 import {
-	addMcpServers,
+	configureMcpServers,
 	AI_AGENT_LABELS,
 	AI_AGENT_CHOICES,
+	AI_AGENT_PROMPT_CHOICES,
+	type AIAgentPromptChoice,
 	type AIAgentTarget,
 	copyAgentInstructionFiles,
 	copyAISkillsToProject,
 	GoogleAnalytics,
 	InquirerWrapper,
-	InvalidMcpConfigError,
 	Util,
 	type AiCodingAssistant,
 	AI_ASSISTANT_MCP_CONFIGS,
 	AI_ASSISTANT_CHOICES,
 	AI_ASSISTANT_LABELS,
+	AI_ASSISTANT_ALIASES,
+	type AiCodingAssistantOption,
 	detectFramework,
 	App,
 	type BaseTemplateManager,
 	TEMPLATE_MANAGER,
 	type AISkillsCopyResult,
-	getSkillsDir,
+	getSkillsDirs,
 	isScannedByGhSkill,
 	type SkillsSource,
 } from "@igniteui/cli-core";
 import { ArgumentsCamelCase, CommandModule } from "yargs";
 
-export function configureMCP(assistants: AiCodingAssistant[]): void {
-	for (const assistant of assistants) {
+/**
+ * @param assistants the `--assistants` values
+ * @returns the assistants configured
+ */
+export function configureMCP(assistants: AiCodingAssistantOption[]): AiCodingAssistant[] {
+	const { configured, notes, errors } = configureMcpServers(assistants, "ig ai-config");
+	errors.forEach(message => Util.warn(message, "yellow"));
+	if (!configured.length && !errors.length) {
+		Util.log("No MCP configuration selected. Skipping.");
+	}
+	for (const { assistant, modified } of configured) {
 		const { mcpFilePath } = AI_ASSISTANT_MCP_CONFIGS[assistant];
-		let modified: boolean;
-		try {
-			modified = addMcpServers(assistant);
-		} catch (error) {
-			if (error instanceof InvalidMcpConfigError) {
-				Util.warn(error.message, "yellow");
-				continue;
-			}
-			throw error;
-		}
 
 		if (!modified) {
 			Util.log(Util.greenCheck() + ` Ignite UI MCP servers already configured in ${mcpFilePath}`);
@@ -44,6 +46,8 @@ export function configureMCP(assistants: AiCodingAssistant[]): void {
 			Util.log(Util.greenCheck() + ` MCP servers configured in ${mcpFilePath}`);
 		}
 	}
+	notes.forEach(note => Util.log(note));
+	return configured.map(x => x.assistant);
 }
 
 function logFileActions(result: AISkillsCopyResult): void {
@@ -57,7 +61,8 @@ function logFileActions(result: AISkillsCopyResult): void {
 }
 
 function logResultSummary(result: AISkillsCopyResult, label: string): void {
-	const written = result.details.filter(d => d.action !== "skipped").length;
+	const written = result.details.filter(d => d.action === "created" || d.action === "updated").length;
+	const kept = result.details.filter(d => d.action === "kept").length;
 	const managed = result.managedExternally?.length ?? 0;
 	if (result.failed > 0) {
 		Util.warn(`Failed to write ${result.failed} ${label} file(s) out of ${result.found}.`, "yellow");
@@ -65,7 +70,8 @@ function logResultSummary(result: AISkillsCopyResult, label: string): void {
 		Util.log(Util.greenCheck() + ` ${written} ${label} file(s) created or updated.`);
 	} else if (managed > 0 && !result.skippedInSkills) {
 		Util.log(Util.greenCheck() + ` ${label} file(s) are managed by gh skill. Nothing to write.`);
-	} else if (result.found > 0) {
+	} else if (result.found > 0 && !kept) {
+		// a kept file has its own note, and with one the files are not all up-to-date
 		Util.log(Util.greenCheck() + ` ${label} file(s) already up-to-date.`);
 	}
 }
@@ -118,7 +124,9 @@ export function configureSkills(agents: AIAgentTarget[], framework: string, verb
 		Util.log("  These skills follow your installed Ignite UI version. To move them, update the package and run ig ai-config again.");
 	}
 
-	const unscanned = agents.filter(a => !isScannedByGhSkill(a)).map(getSkillsDir);
+	result.notes?.forEach(note => Util.log(note));
+
+	const unscanned = getSkillsDirs(agents.filter(a => !isScannedByGhSkill(a)));
 	if (unscanned.length && result.sources.some(source => source.github)) {
 		Util.log(`gh skill does not look in ${unscanned.join(", ")} by default. Pass the folder, e.g. ` +
 			`gh skill list --dir ${unscanned[0]} or gh skill update --dir ${unscanned[0]}`);
@@ -132,15 +140,21 @@ export function configureInstructions(agents: AIAgentTarget[], framework: string
 	if (verbose) {
 		logFileActions(result);
 	}
+	result.notes?.forEach(note => Util.log(note));
 	logResultSummary(result, "instruction");
 }
 
 type AIAgentOption = AIAgentTarget | "none";
-type AIAssistantOption = AiCodingAssistant | "none";
+
+/** Values `--agents` accepts: every agent, also those the prompt leaves out, and `none` */
+export const AI_AGENT_OPTION_CHOICES: string[] = [...AI_AGENT_CHOICES, "none"];
+
+/** Values `--assistants` accepts: the choices, then the aliases the prompt leaves out */
+export const AI_ASSISTANT_OPTION_CHOICES: string[] = [...AI_ASSISTANT_CHOICES, ...Object.keys(AI_ASSISTANT_ALIASES), "none"];
 
 interface ConfigureOptions {
 	agents?: AIAgentOption[];
-	assistants?: AIAssistantOption[];
+	assistants?: AiCodingAssistantOption[];
 	skills?: boolean;
 	verbose?: boolean;
 }
@@ -162,12 +176,7 @@ export async function configure(framework: string, options: ConfigureOptions = {
 	}
 
 	const resolvedAgents: AIAgentTarget[] = agents.includes("none") ? [] : agents as AIAgentTarget[];
-	const resolvedAssistants: AiCodingAssistant[] = assistants.includes("none") ? [] : assistants as AiCodingAssistant[];
-
-	if (!resolvedAssistants.length) {
-		Util.log("No MCP configuration selected. Skipping.");
-	}
-	configureMCP(resolvedAssistants);
+	const resolvedAssistants = configureMCP(assistants);
 
 	if (!resolvedAgents.length) {
 		Util.log("No AI configuration selected. Skipping.");
@@ -181,12 +190,12 @@ export async function configure(framework: string, options: ConfigureOptions = {
 	return { agents: resolvedAgents, assistants: resolvedAssistants };
 }
 
-const AI_AGENT_CHECKBOX_DEFAULTS: AIAgentTarget[] = ["generic", "claude"];
+const AI_AGENT_CHECKBOX_DEFAULTS: AIAgentPromptChoice[] = ["generic", "claude"];
 const AI_ASSISTANT_CHECKBOX_DEFAULTS: AiCodingAssistant[] = ["generic"];
 
 const AI_AGENT_CHECKBOX_CHOICES = [
 	{ value: "none", name: "None (skip skills and instructions)" },
-	...AI_AGENT_CHOICES.map(agent => ({
+	...AI_AGENT_PROMPT_CHOICES.map(agent => ({
 		value: agent,
 		name: AI_AGENT_LABELS[agent],
 		checked: AI_AGENT_CHECKBOX_DEFAULTS.includes(agent)
@@ -216,8 +225,8 @@ async function promptForAgents(): Promise<AIAgentOption[]> {
 	return selected;
 }
 
-async function promptForAssistant(): Promise<AIAssistantOption[]> {
-	let selected: AIAssistantOption[] = AI_ASSISTANT_CHECKBOX_DEFAULTS;
+async function promptForAssistant(): Promise<AiCodingAssistantOption[]> {
+	let selected: AiCodingAssistantOption[] = AI_ASSISTANT_CHECKBOX_DEFAULTS;
 	if (Util.canPrompt()) {
 		const result = await InquirerWrapper.exclusiveCheckbox({
 			message: "Which coding assistants should MCP servers be configured for?",
@@ -225,7 +234,7 @@ async function promptForAssistant(): Promise<AIAssistantOption[]> {
 			choices: AI_ASSISTANT_CHECKBOX_CHOICES,
 			exclusiveValues: ["none"]
 		});
-		selected = result as AIAssistantOption[];
+		selected = result as AiCodingAssistantOption[];
 	}
 	return selected;
 }
@@ -254,12 +263,12 @@ const command: CommandModule = {
 		.usage("")
 		.option("agents", {
 			describe: "AI agents/tools to generate configuration files for",
-			choices: [...AI_AGENT_CHOICES, "none"] as string[],
+			choices: AI_AGENT_OPTION_CHOICES,
 			type: "array"
 		})
 		.option("assistants", {
 			describe: "Coding assistant(s) to configure MCP servers for",
-			choices: [...AI_ASSISTANT_CHOICES, "none"] as string[],
+			choices: AI_ASSISTANT_OPTION_CHOICES,
 			type: "array"
 		})
 		.option("framework", {
@@ -270,7 +279,7 @@ const command: CommandModule = {
 		}),
 	async handler(argv: ArgumentsCamelCase) {
 		const agents = (argv.agents ?? []) as AIAgentOption[];
-		const assistants = (argv.assistants ?? []) as AIAssistantOption[];
+		const assistants = (argv.assistants ?? []) as AiCodingAssistantOption[];
 		GoogleAnalytics.post({
 			t: "screenview",
 			cd: "Ai Config"

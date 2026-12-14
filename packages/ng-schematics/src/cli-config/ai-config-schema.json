@@ -7,12 +7,12 @@
   "properties": {
     "agents": {
       "type": "array",
-      "description": "AI agents/tools to generate configuration files for",
+      "description": "AI agents/tools to generate configuration files for. cursor, codex, windsurf and junie are kept for compatibility: they write .agents/skills and AGENTS.md, like generic.",
       "alias": "a",
       "default": ["claude", "generic"],
       "items": {
         "type": "string",
-        "enum": ["none", "claude", "copilot", "cursor", "codex", "windsurf", "gemini", "junie", "generic"]
+        "enum": ["none", "generic", "claude", "copilot", "cursor", "codex", "windsurf", "gemini", "junie"]
       },
       "x-prompt": {
         "message": "Which AI agents do you want to generate skills and instructions for?",
@@ -20,20 +20,16 @@
         "multiselect": true,
         "items": [
           { "value": "none", "label": "None (skip skills and instructions)" },
-          { "value": "generic", "label": "Generic (Add .agents/skills and AGENTS.md general for most assistants)" },
+          { "value": "generic", "label": "Generic (Add .agents/skills and AGENTS.md: Codex, Cursor, Junie, Devin, Copilot and others)" },
           { "value": "claude", "label": "Claude (Add .claude/skills and CLAUDE.md)" },
           { "value": "copilot", "label": "Copilot (Add .github/skills and copilot-instructions.md)" },
-          { "value": "cursor", "label": "Cursor (Add .cursor/skills and .cursor/rules/cursor.mdc)" },
-          { "value": "codex", "label": "Codex (Add .codex/skills and .codex/instructions.md)" },
-          { "value": "windsurf", "label": "Windsurf (Add .windsurf/skills and .windsurf/rules/guidelines.md)" },
-          { "value": "gemini", "label": "Gemini (Add .gemini/skills and .gemini/GEMINI.md)" },
-          { "value": "junie", "label": "Junie (Add .junie/skills and .junie/guidelines.md)" }
+          { "value": "gemini", "label": "Gemini (Add .agents/skills and GEMINI.md)" }
         ]
       }
     },
     "assistants": {
       "type": "array",
-      "description": "Coding assistant(s) to configure MCP servers for.",
+      "description": "Coding assistant(s) to configure MCP servers for. vscode is kept for compatibility and writes .mcp.json, like generic.",
       "default": ["generic"],
       "items": {
         "type": "string",
@@ -45,8 +41,7 @@
         "multiselect": true,
         "items": [
           { "value": "none", "label": "None (skip MCP configuration)" },
-          { "value": "generic", "label": ".mcp.json (generic for Claude Code, GitHub Copilot, and other assistants)" },
-          { "value": "vscode", "label": "VS Code" },
+          { "value": "generic", "label": ".mcp.json (VS Code, Claude Code, GitHub Copilot, and other assistants)" },
           { "value": "cursor", "label": "Cursor" },
           { "value": "gemini", "label": "Gemini" },
           { "value": "junie", "label": "JetBrains Junie" }
