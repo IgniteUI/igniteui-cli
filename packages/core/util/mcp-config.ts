@@ -9,7 +9,7 @@ export interface McpServerEntry {
 	args: string[];
 }
 
-export const AI_ASSISTANT_CHOICES = ["generic", "cursor", "gemini", "junie"] as const;
+export const AI_ASSISTANT_CHOICES = ["generic", "cursor", "antigravity", "junie"] as const;
 export type AiCodingAssistant = typeof AI_ASSISTANT_CHOICES[number];
 
 export type AiCodingAssistantAlias = keyof typeof AI_ASSISTANT_ALIASES;
@@ -21,21 +21,33 @@ interface AssistantMcpConfig {
 	rootKey: "servers" | "mcpServers";
 	/** Entries get `"type": "stdio"`, as VS Code documents the workspace-root `.mcp.json` */
 	addStdioType?: boolean;
+	/** Another file the assistant writes after this one */
+	alsoWrites?: AssistantMcpConfig;
 }
 
 export const AI_ASSISTANT_LABELS: Record<AiCodingAssistant, string> = {
 	"generic":	".mcp.json (VS Code, Claude Code, GitHub Copilot, and other assistants)",
 	"cursor":	"Cursor",
-	"gemini":	"Gemini",
+	"antigravity":	"Antigravity",
 	"junie":	"JetBrains Junie",
 };
 
+/** Gemini CLI's file: Google moves its users to Antigravity, but it stays available through licences and paid API keys */
+export const GEMINI_CLI_MCP_CONFIG: AssistantMcpConfig = { mcpFilePath: ".gemini/settings.json", rootKey: "mcpServers" };
+
+/** Antigravity reads `.agents/mcp_config.json`; `antigravity` writes Gemini CLI's file too */
 export const AI_ASSISTANT_MCP_CONFIGS: Record<AiCodingAssistant, AssistantMcpConfig> = {
 	"generic":	{ mcpFilePath: ".mcp.json",              rootKey: "mcpServers", addStdioType: true },
 	"cursor":	{ mcpFilePath: ".cursor/mcp.json",       rootKey: "mcpServers" },
-	"gemini":	{ mcpFilePath: ".gemini/settings.json",  rootKey: "mcpServers" },
+	"antigravity":	{ mcpFilePath: ".agents/mcp_config.json", rootKey: "mcpServers", alsoWrites: GEMINI_CLI_MCP_CONFIG },
 	"junie":	{ mcpFilePath: ".junie/mcp/mcp.json",    rootKey: "mcpServers" },
 };
+
+/** Every MCP config file an assistant writes, in the order they are written */
+export function getAssistantMcpConfigs(assistant: AiCodingAssistant): readonly AssistantMcpConfig[] {
+	const config = AI_ASSISTANT_MCP_CONFIGS[assistant];
+	return config.alsoWrites ? [config, config.alsoWrites] : [config];
+}
 
 /**
  * Written by CLI versions that had a `vscode` choice. VS Code reads it only in its deprecated Local harness.
@@ -53,6 +65,11 @@ export const AI_ASSISTANT_ALIASES = {
 		assistant: "generic",
 		note: `VS Code reads ${AI_ASSISTANT_MCP_CONFIGS.generic.mcpFilePath}, so the vscode assistant now writes it ` +
 			`instead of ${LEGACY_VSCODE_MCP_CONFIG.mcpFilePath}.`
+	},
+	gemini: {
+		assistant: "antigravity",
+		note: `Google moves Gemini CLI users to Antigravity, so the gemini assistant now configures Antigravity: it writes ` +
+			`${AI_ASSISTANT_MCP_CONFIGS.antigravity.mcpFilePath} as well as ${GEMINI_CLI_MCP_CONFIG.mcpFilePath}.`
 	}
 } as const satisfies Record<string, { assistant: AiCodingAssistant; note: string }>;
 
@@ -194,17 +211,17 @@ function readMcpConfigStatus(fileSystem: IFileSystem, { mcpFilePath, rootKey }: 
 /** Reports the Ignite UI servers of every assistant MCP config file found in the project. */
 export function getMcpConfigStatus(): McpConfigStatus[] {
 	const fileSystem = App.container.get<IFileSystem>(FS_TOKEN);
-	return Object.values(AI_ASSISTANT_MCP_CONFIGS)
+	return AI_ASSISTANT_CHOICES.flatMap(getAssistantMcpConfigs)
 		.map(config => readMcpConfigStatus(fileSystem, config))
 		.filter((status): status is McpConfigStatus => status !== null);
 }
 
 export interface LegacyMcpConfigReport {
-	/** What the file lists and why VS Code doesn't read it */
+	/** What the file lists and why the assistant doesn't read it */
 	detail: string;
 	/**
-	 * What to do: remove the entries when `.mcp.json` lists every Ignite UI server, otherwise configure `.mcp.json`,
-	 * after fixing it when it is not a valid MCP configuration
+	 * What to do: configure the file the assistant reads, after fixing it when it is not a valid MCP configuration.
+	 * For `.vscode/mcp.json`, remove the entries instead once `.mcp.json` lists every Ignite UI server.
 	 */
 	fix: string;
 }
@@ -237,21 +254,51 @@ export function getLegacyMcpConfigReport(
 	};
 }
 
+/**
+ * Reports a `.gemini/settings.json` that lists Ignite UI servers while `.agents/mcp_config.json`, where Antigravity
+ * reads them, doesn't list them all, as in a project configured by an earlier version. The file is never changed:
+ * Gemini CLI still reads it.
+ * @param configs the result of `getMcpConfigStatus`, when the caller already has it
+ * @param command the command that configures the MCP servers, named in the fix, e.g. `ig ai-config`
+ */
+export function getGeminiCliMcpConfigReport(
+	{ configs = getMcpConfigStatus(), command = "ig ai-config" }: { configs?: McpConfigStatus[]; command?: string } = {}
+): LegacyMcpConfigReport | null {
+	const gemini = readMcpConfigStatus(App.container.get<IFileSystem>(FS_TOKEN), GEMINI_CLI_MCP_CONFIG);
+	// an invalid file lists no servers
+	if (!gemini || gemini.missingServers.length === Object.keys(IGNITEUI_MCP_SERVERS).length) {
+		return null;
+	}
+	const target = AI_ASSISTANT_MCP_CONFIGS.antigravity.mcpFilePath;
+	const status = configs.find(x => x.mcpFilePath === target);
+	if (status && !status.invalid && !status.missingServers.length) {
+		return null;
+	}
+	const state = !status ? "which doesn't exist"
+		: status.invalid ? "which is not a valid MCP configuration"
+		: `which lacks ${status.missingServers.join(", ")}`;
+	const run = `${command} --assistants antigravity`;
+	return {
+		detail: `${gemini.mcpFilePath} lists Ignite UI MCP servers, but Antigravity reads them from ${target}, ${state}`,
+		fix: status?.invalid ? `Fix ${target}, then run: ${run}` : `Run: ${run}`
+	};
+}
+
 export interface McpServersResult {
-	/** The assistants configured, each with whether its file changed */
-	configured: { assistant: AiCodingAssistant; modified: boolean }[];
-	/** A note for each alias among the values, and one for a `.vscode/mcp.json` that lists Ignite UI servers */
+	/** Each file written, with its assistant and whether it changed: `antigravity` writes two */
+	configured: { assistant: AiCodingAssistant; mcpFilePath: string; modified: boolean }[];
+	/** A note for each alias among the values, and one for each `.vscode/mcp.json` or `.gemini/settings.json` report */
 	notes: string[];
-	/** The message of each assistant whose existing file is invalid, so it was left unchanged */
+	/** The message of each file that is invalid, so it was left unchanged */
 	errors: string[];
 }
 
 /**
  * Adds the Ignite UI MCP servers to the config files of the `--assistants` values.
- * @param values `none` selects no assistant and skips the `.vscode/mcp.json` note; an alias writes the file
+ * @param values `none` selects no assistant and skips the notes on earlier files; an alias writes the file
  * of the choice it stands for
- * @param command the command the caller runs, e.g. `ig ai-config`, named in the note that tells how to add
- * the servers to `.mcp.json`
+ * @param command the command the caller runs, e.g. `ig ai-config`, named in the notes that tell how to add
+ * the servers to `.mcp.json` and `.agents/mcp_config.json`
  * @param additionalServers servers to add next to the Ignite UI ones
  */
 export function configureMcpServers(
@@ -266,19 +313,24 @@ export function configureMcpServers(
 	const configured: McpServersResult["configured"] = [];
 	const errors: string[] = [];
 	for (const assistant of assistants) {
-		try {
-			configured.push({ assistant, modified: addMcpServers(assistant, additionalServers) });
-		} catch (error) {
-			if (error instanceof InvalidMcpConfigError) {
-				errors.push(error.message);
-				continue;
+		// an invalid file is left unchanged; the assistant's other file is still written
+		for (const config of getAssistantMcpConfigs(assistant)) {
+			try {
+				configured.push({ assistant, mcpFilePath: config.mcpFilePath, modified: writeMcpServers(config, additionalServers) });
+			} catch (error) {
+				if (error instanceof InvalidMcpConfigError) {
+					errors.push(error.message);
+					continue;
+				}
+				throw error;
 			}
-			throw error;
 		}
 	}
-	// read after writing, so the note knows whether .mcp.json lists the servers now
-	const legacy = getLegacyMcpConfigReport({ command });
-	return { configured, notes: legacy ? [...notes, `${legacy.detail}. ${legacy.fix}.`] : notes, errors };
+	// read after writing, so the notes know whether .mcp.json and .agents/mcp_config.json list the servers now
+	const configs = getMcpConfigStatus();
+	const reports = [getLegacyMcpConfigReport({ configs, command }), getGeminiCliMcpConfigReport({ configs, command })]
+		.filter((report): report is LegacyMcpConfigReport => report !== null);
+	return { configured, notes: [...notes, ...reports.map(report => `${report.detail}. ${report.fix}.`)], errors };
 }
 
 /** The assistant's MCP config file has JSON syntax errors or an unexpected structure, so it was left unchanged. */
@@ -293,19 +345,31 @@ export class InvalidMcpConfigError extends Error {
 type Update = [path: jsonc.JSONPath, value: unknown, currentValue: unknown];
 
 /**
- * Reads the assistant-specific MCP config file, ensures all IgniteUI MCP servers are present,
- * optionally adds additional servers. Creates the file if it doesn't exist.
+ * Reads the assistant-specific MCP config files, ensures all IgniteUI MCP servers are present,
+ * optionally adds additional servers. Creates a file that doesn't exist.
  * @param assistant target AI coding assistant, or an alias of one. Aliases are accepted because callers
- * built against earlier versions, where `vscode` was a choice, may pass them.
+ * built against earlier versions, where `vscode` and `gemini` were choices, may pass them.
  * @param additionalServers optional extra servers to include alongside the built-in ones
- * @returns whether the file was modified
- * @throws InvalidMcpConfigError when the existing file has syntax errors, or its root or server entry is not an object; it is not written
+ * @returns whether a file was modified
+ * @throws InvalidMcpConfigError when an existing file has syntax errors, or its root or server entry is not an object;
+ * it is not written, and neither are the assistant's files after it
  */
 export function addMcpServers(
 	assistant: AiCodingAssistant | AiCodingAssistantAlias,
 	additionalServers?: Record<string, McpServerEntry>
 ): boolean {
-	const { mcpFilePath, rootKey, addStdioType } = AI_ASSISTANT_MCP_CONFIGS[resolveAssistant(assistant)];
+	let modified = false;
+	for (const config of getAssistantMcpConfigs(resolveAssistant(assistant))) {
+		modified = writeMcpServers(config, additionalServers) || modified;
+	}
+	return modified;
+}
+
+/** Adds the Ignite UI servers, and the additional ones, to an MCP config file; see `addMcpServers` */
+function writeMcpServers(
+	{ mcpFilePath, rootKey, addStdioType }: AssistantMcpConfig,
+	additionalServers?: Record<string, McpServerEntry>
+): boolean {
 	const fileSystem = App.container.get<IFileSystem>(FS_TOKEN);
 	const servers: Record<string, McpServerEntry> = { ...additionalServers, ...getIgniteUIMcpServers(fileSystem) };
 	if (addStdioType) {

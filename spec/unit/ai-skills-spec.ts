@@ -725,22 +725,26 @@ describe("Unit - copyAISkillsToProject", () => {
 });
 
 describe("Unit - agent skills folders", () => {
-	it("should prompt for one choice for each skills folder, and Gemini for its GEMINI.md", () => {
-		expect([...AI_AGENT_PROMPT_CHOICES]).toEqual(["generic", "claude", "copilot", "gemini"]);
+	it("should prompt for one choice for each skills folder, and Antigravity", () => {
+		expect([...AI_AGENT_PROMPT_CHOICES]).toEqual(["generic", "claude", "copilot", "antigravity"]);
 		expect(AI_AGENT_PROMPT_CHOICES.map(getSkillsDir)).toEqual([".agents/skills", ".claude/skills", ".github/skills", ".agents/skills"]);
 		expect(AI_AGENT_PROMPT_CHOICES.map(getInstructionFilePath))
 			.toEqual(["AGENTS.md", ".claude/CLAUDE.md", ".github/copilot-instructions.md", "GEMINI.md"]);
 	});
 
 	it("should keep every value earlier versions accepted, with a label", () => {
-		expect([...AI_AGENT_CHOICES]).toEqual(["generic", "claude", "copilot", "cursor", "codex", "windsurf", "gemini", "junie"]);
+		expect([...AI_AGENT_CHOICES])
+			.toEqual(["generic", "claude", "copilot", "antigravity", "cursor", "codex", "windsurf", "gemini", "junie"]);
 		for (const agent of AI_AGENT_CHOICES) {
 			expect(AI_AGENT_LABELS[agent]).withContext(agent).toBeTruthy();
 		}
 	});
 
-	it("should give the agents the prompt leaves out what generic writes", () => {
-		for (const agent of AI_AGENT_CHOICES.filter(a => !(AI_AGENT_PROMPT_CHOICES as readonly string[]).includes(a))) {
+	it("should give gemini what antigravity writes, and the other agents the prompt leaves out what generic writes", () => {
+		expect(getSkillsDir("gemini")).toBe(getSkillsDir("antigravity"));
+		expect(getInstructionFilePath("gemini")).toBe(getInstructionFilePath("antigravity"));
+		const others = AI_AGENT_CHOICES.filter(a => a !== "gemini" && !(AI_AGENT_PROMPT_CHOICES as readonly string[]).includes(a));
+		for (const agent of others) {
 			expect(getSkillsDir(agent)).withContext(agent).toBe(".agents/skills");
 			expect(getInstructionFilePath(agent)).withContext(agent).toBe("AGENTS.md");
 		}
@@ -1266,6 +1270,10 @@ describe("Unit - getInstructionFilePath", () => {
 		expect(getInstructionFilePath("windsurf")).toBe("AGENTS.md");
 	});
 
+	it("should return GEMINI.md in the project root for 'antigravity'", () => {
+		expect(getInstructionFilePath("antigravity")).toBe("GEMINI.md");
+	});
+
 	it("should return GEMINI.md in the project root for 'gemini'", () => {
 		expect(getInstructionFilePath("gemini")).toBe("GEMINI.md");
 	});
@@ -1328,6 +1336,20 @@ describe("Unit - copyAgentInstructionFiles", () => {
 		expect(destFs.writeFile).toHaveBeenCalledWith("GEMINI.md", agentsContent);
 		expect(result.found).toBe(2);
 		expect(result.notes).toEqual([]);
+	});
+
+	it("should write GEMINI.md once for antigravity and gemini", () => {
+		spySrcFs({
+			readFile: spyOn(FsFileSystem.prototype, "readFile").and.returnValue("# Instructions")
+		});
+		const destFs = makeDestFs();
+		App.container.set(FS_TOKEN, destFs);
+		mockTemplateManager(["/fake/template/files"]);
+
+		const result = copyAgentInstructionFiles(["antigravity", "gemini"], "angular");
+
+		expect(destFs.writeFile).toHaveBeenCalledOnceWith("GEMINI.md", "# Instructions");
+		expect(result.found).toBe(1);
 	});
 
 	it("should note instruction files an earlier version wrote, and leave them as they are", () => {
