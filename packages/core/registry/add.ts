@@ -96,17 +96,17 @@ export async function planRegistryAdd(request: RegistryAddRequest): Promise<Regi
 			"and to projects of another framework that were created from a registry.");
 	}
 	const fileName = request.name.trim();
-	const name = Util.nameFromPath(fileName);
-	if (!Util.isAlphanumericExt(name)) {
-		throw new RegistryError("invalid_name", `Name '${name}' is not valid. `
-			+ "Name should start with a letter and can also contain numbers, dashes and spaces.");
-	}
 	// checked here: the template classes exit the process on a folder outside the project
 	const namePath = fileName.replace(/\\/g, "/");
 	const folderEnd = namePath.lastIndexOf("/");
 	if (folderEnd !== -1 && !isSafeRelativePath(namePath.slice(0, folderEnd))) {
 		throw new RegistryError("invalid_name",
 			"The folder in the name is not valid. Use a folder inside the project, e.g. reports/orders.");
+	}
+	const name = Util.nameFromPath(fileName);
+	if (!Util.isAlphanumericExt(name)) {
+		throw new RegistryError("invalid_name", `Name '${name}' is not valid. `
+			+ "Name should start with a letter and can also contain numbers, dashes and spaces.");
 	}
 	const project = App.container.get<IFileSystem>(FS_TOKEN);
 	if (framework === "angular" && request.modulePath !== undefined

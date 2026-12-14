@@ -773,7 +773,7 @@ describe("Unit - Template registries", () => {
 					await source.getIndex();
 
 					expect(item.files.map(x => [x.path, x.data.toString()])).toEqual([["src/app/__path__/a.tsx", "A"]]);
-					expect(requests.some(x => x.url.includes("raw.githubusercontent.com"))).toBeFalse();
+					expect(requests.some(x => new URL(x.url).hostname === "raw.githubusercontent.com")).toBeFalse();
 					for (const request of requests) {
 						expect(authorization(request)).withContext(request.url)
 							.toBe(request.url.startsWith("https://api.github.com/") ? token : undefined);
