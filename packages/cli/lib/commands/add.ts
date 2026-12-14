@@ -70,14 +70,17 @@ async function addFromRegistry(
 	} catch (error) {
 		return failRegistryAdd(`The template was not added: ${(error as Error).message}`);
 	}
-	template.registerInProject(process.cwd(), fileName, { modulePath: argv.module, skipRoute: argv.skipRoute });
-	templateManager.updateProjectConfiguration(template);
-	template.packages.forEach(x => PackageManager.queuePackage(x));
-	Util.log(`${Util.greenCheck()} View '${plan.name}' added.`);
-
 	const localConfig = ProjectConfig.localConfig();
 	recordRegistryItem(localConfig, plan);
 	ProjectConfig.setConfig(localConfig);
+	try {
+		template.registerInProject(process.cwd(), fileName, { modulePath: argv.module, skipRoute: argv.skipRoute });
+	} catch (error) {
+		return failRegistryAdd(`The files were written, but the view could not be registered in the app: ${(error as Error).message}`);
+	}
+	templateManager.updateProjectConfiguration(template);
+	template.packages.forEach(x => PackageManager.queuePackage(x));
+	Util.log(`${Util.greenCheck()} View '${plan.name}' added.`);
 
 	await PackageManager.flushQueue(true);
 	if (!custom) {

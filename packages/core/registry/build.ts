@@ -6,7 +6,7 @@ import { REGISTRY_TEMPLATE_FIELDS, REGISTRY_TEMPLATE_FILE } from "./cache";
 import { RegistryError, RegistryIndexItem, RegistryItem, RegistryItemFile, RegistryProjectItem, RegistrySource } from "./types";
 import {
 	isProjectFilePath, isRegistryFilePath, isSafeRelativePath, isUtf8Text, parseRegistryId, PROJECT_FILE_PATH_HINT,
-	REGISTRY_FILE_PATH_HINT, REGISTRY_LIMITS, validateItem, validateProject
+	REGISTRY_FILE_PATH_HINT, REGISTRY_INDEX_NAME, REGISTRY_LIMITS, registryItemProblem, validateItem, validateProject
 } from "./validate";
 
 const FILES_FOLDER = "files";
@@ -73,6 +73,9 @@ function readTemplateFolder(dir: string): RegistryItem | RegistryProjectItem {
 	if (!meta || typeof meta !== "object") {
 		return fail(`${REGISTRY_TEMPLATE_FILE} is not a JSON object.`);
 	}
+	if (meta.id === REGISTRY_INDEX_NAME) {
+		fail(`The "id" in ${REGISTRY_TEMPLATE_FILE} cannot be "${REGISTRY_INDEX_NAME}": that is the name of the registry's index.`);
+	}
 	if (typeof meta.id !== "string" || !parseRegistryId(`@registry/${meta.id}`)) {
 		const suggestion = typeof meta.id === "string" ? Util.lowerDashed(meta.id).replace(/[^a-z0-9_-]/g, "") : "";
 		fail(`The "id" in ${REGISTRY_TEMPLATE_FILE} is not allowed: use lowercase letters, numbers and dashes` +
@@ -105,7 +108,9 @@ function readTemplateFolder(dir: string): RegistryItem | RegistryProjectItem {
 		}
 		files.push({ path: filePath, data: fs.readFileSync(full) });
 	}
-	return project ? validateProject(meta, files, meta.id as string) : validateItem(meta, files, meta.id as string);
+	const item = project ? validateProject(meta, files, meta.id as string) : validateItem(meta, files, meta.id as string);
+	const problem = registryItemProblem(item);
+	return problem ? fail(problem) : item;
 }
 
 /** Reads every template folder (`template.json`, `files/`) under a folder with the checks `ig add` applies */
@@ -250,6 +255,10 @@ export async function validateRegistry(registry: RegistrySource): Promise<{ item
 			}
 			if (entry.version !== undefined && item.version !== entry.version) {
 				problems.push({ item: entry.id, message: `The index says version "${entry.version}", the item "${item.version}".` });
+			}
+			const problem = registryItemProblem(item);
+			if (problem) {
+				problems.push({ item: entry.id, message: problem });
 			}
 			if (!REGISTRY_ADD_FRAMEWORKS.includes(item.framework)) {
 				problems.push({ item: entry.id, message: `Templates for ${item.framework} cannot be added from a registry.` });

@@ -46,7 +46,7 @@ describe("Unit - Template registries", () => {
 	describe("ids and paths", () => {
 		it("parses @namespace/id only", () => {
 			expect(parseRegistryId("@acme/orders-grid")).toEqual({ namespace: "@acme", id: "orders-grid" });
-			for (const value of ["grid", "@acme", "@acme/", "acme/grid", "@acme/a/b", "@Acme/grid", "@acme/../x", "@acme/Grid", "@/grid"]) {
+			for (const value of ["grid", "@acme", "@acme/", "acme/grid", "@acme/a/b", "@Acme/grid", "@acme/../x", "@acme/Grid", "@/grid", "@acme/registry"]) {
 				expect(parseRegistryId(value)).withContext(value).toBeNull();
 			}
 		});
@@ -98,6 +98,23 @@ describe("Unit - Template registries", () => {
 				expect(isSafeRelativePath(value)).withContext(value).toBeFalse();
 			}
 			expect(isRegistryFilePath(undefined)).toBeFalse();
+		});
+
+		it("refuses files with an ordinary name that a tool reads on its own", () => {
+			const refused = [
+				"package.json", "packages/x/Package.json", "src/package.json", "package-lock.json", "npm-shrinkwrap.json", "binding.gyp",
+				"native/binding.gyp", "bunfig.toml", "pnpm-workspace.yaml", "AGENTS.md", "src/app/__path__/CLAUDE.md", "docs/gemini.md",
+				"vite.config.ts", "postcss.config.js", "babel.config.cjs", "eslint.config.mjs", "packages/x/jest.config.mts",
+				"karma.conf.js", "proxy.conf.js", "vitest.workspace.ts", "__filePrefix__.config.js", "Jenkinsfile",
+				"azure-pipelines.yml", "bitbucket-pipelines.yml"
+			];
+			for (const value of refused) {
+				expect(isRegistryFilePath(value)).withContext(value).toBeFalse();
+			}
+			// in the sources a name like these is a file of the app
+			for (const value of ["src/app/__path__/__filePrefix__.config.ts", "src/app/app.config.ts", "src/config.ts", "config/routes.ts", "docs/agents-guide.md"]) {
+				expect(isRegistryFilePath(value)).withContext(value).toBeTrue();
+			}
 		});
 	});
 

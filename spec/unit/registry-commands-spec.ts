@@ -1,6 +1,7 @@
 /* eslint-disable no-template-curly-in-string */
 import {
-	App, getConfiguredRegistries, GoogleAnalytics, PackageManager, ProjectConfig, resolveRegistry, TEMPLATE_MANAGER, Util
+	App, getConfiguredRegistries, GoogleAnalytics, PackageManager, ProjectConfig, resolveRegistry, TEMPLATE_MANAGER, Util,
+	writeRegistryFiles
 } from "@igniteui/cli-core";
 import * as fs from "fs";
 import * as path from "path";
@@ -433,6 +434,19 @@ describe("Unit - Registry commands", () => {
 			expect(output).toContain("WARNING It was written for @infragistics/igniteui-angular ^19.0.0; this project asks for ^21.0.0.");
 		});
 
+		it("writes nothing for an item without the component file", async () => {
+			routes["https://templates.example/r/orders-grid.json"] = angularItem({
+				files: [{ path: "src/app/__path__/view.component.ts", content: component }]
+			});
+			write("src/app/app.routes.ts", emptyRoutes);
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "Open Orders", yes: true }));
+
+			expect(errors.join("")).toContain("@acme/orders-grid has no component file (src/app/__path__/__filePrefix__.ts)");
+			expect(process.exitCode).toBe(1);
+			expect(fs.existsSync(path.join(project, "src/app/open-orders"))).toBeFalse();
+			expect(read("src/app/app.routes.ts")).toBe(emptyRoutes);
+		});
+
 		it("adds to an NgModule project: the module gets the component and the module dependencies", async () => {
 			write("src/app/app-module.ts", [
 				"import { NgModule } from '@angular/core';",
@@ -548,6 +562,28 @@ describe("Unit - Registry commands", () => {
 			expect(output).toContain("@worse");
 			expect(output).not.toContain("secret");
 			expect(output).not.toContain("{");
+		});
+
+		it("prints a namespace and an address of the configuration without their control characters", () => {
+			writeConfig({ registries: { "@a\u001b[2Jb": "http://templates.example/\u001b[31mx\u202e", "@gh": { url: "github:acme/x", ref: "v1\u0007" } } });
+			subcommand("list")(args({}));
+
+			const output = logs.join("\n");
+			expect(output).toContain("@a [2Jb");
+			expect(output).toContain("http://templates.example/ [31mx  (not valid)");
+			expect(output).not.toMatch(/[\u0007\u001b\u202e]/);
+		});
+
+		it("leaves nothing in the project when a file of a template cannot be written", () => {
+			fs.mkdirSync(path.join(project, "src"), { recursive: true });
+			fs.writeFileSync(path.join(project, "src/taken.ts"), "mine");
+			const files = ["src/app/orders/orders.tsx", "src/app/orders/data/rows.ts", "src/first.ts", "src/taken.ts"]
+				.map(target => ({ target, content: Buffer.from("x") }));
+
+			expect(() => writeRegistryFiles({ files } as never, project)).toThrowError(/EEXIST/);
+
+			expect(fs.readdirSync(path.join(project, "src"))).toEqual(["taken.ts"]);
+			expect(fs.readFileSync(path.join(project, "src/taken.ts"), "utf8")).toBe("mine");
 		});
 
 		it("writes the global config with --global", () => {

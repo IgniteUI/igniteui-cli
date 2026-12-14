@@ -3,7 +3,7 @@ import * as os from "os";
 import * as path from "path";
 import { ProjectConfig } from "../util/ProjectConfig";
 import { checkRegistryHeaders, createRegistrySource, hasControlCharacters, RegistryConfigEntry, registryTarget } from "./sources";
-import { FetchLike, RegistryCredentials, RegistryError, RegistrySource } from "./types";
+import { FetchLike, RegistryCredentials, RegistryError, RegistrySource, UNPRINTABLE } from "./types";
 import { isRegistryNamespace } from "./validate";
 
 export interface ConfiguredRegistry {
@@ -79,7 +79,9 @@ export function getConfiguredRegistries(only?: "global"): ConfiguredRegistry[] {
 	];
 	for (const [scope, registries] of scopes) {
 		if (registries && typeof registries === "object") {
-			for (const [namespace, entry] of Object.entries(registries)) {
+			for (const [key, entry] of Object.entries(registries)) {
+				// a name is printed; one with such characters is not a namespace and is never resolved
+				const namespace = key.replace(UNPRINTABLE, " ");
 				result.set(namespace, { namespace, entry, scope });
 			}
 		}

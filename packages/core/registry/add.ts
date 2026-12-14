@@ -10,7 +10,9 @@ import { REGISTRY_TEMPLATE_FIELDS, REGISTRY_TEMPLATE_FILE, writeRegistryItemToCa
 import { resolveRegistry } from "./config";
 import { checkRegistryRequires } from "./requires";
 import { FetchLike, RegistryError } from "./types";
-import { isHiddenPath, isRegistryFilePath, isSafeRelativePath, isUtf8Text, parseRegistryId } from "./validate";
+import {
+	ANGULAR_COMPONENT_FILE, isHiddenPath, isRegistryFilePath, isSafeRelativePath, isUtf8Text, parseRegistryId
+} from "./validate";
 
 /** The framework of projects the CLI has no templates of its own for; the project type tells them apart */
 export const REGISTRY_CUSTOM_FRAMEWORK = "custom";
@@ -159,6 +161,12 @@ export async function planRegistryAdd(request: RegistryAddRequest): Promise<Regi
 		});
 	}
 
+	// the route and the imports are written for this file; without it the project would be left half changed
+	const componentFile = Util.applyConfigTransformation(ANGULAR_COMPONENT_FILE, pathConfig).replace(/\\/g, "/");
+	if (framework === "angular" && !files.some(file => file.target === componentFile)) {
+		throw new RegistryError("invalid_payload", `${itemId} has no component file (${ANGULAR_COMPONENT_FILE}), so it cannot be added.`);
+	}
+
 	const warnings = checkRegistryRequires(item.requires, item.packages.map(x => x.split(/@(?=[^\/]+$)/)[0]));
 	if (files.some(file => file.target.startsWith(".github/")) && !project.fileExists(".git/HEAD") && !project.fileExists(".git")) {
 		warnings.push("GitHub reads .github at the root of a repository only, and this folder is not one. Move the folder there.");
@@ -191,11 +199,25 @@ export function describeRegistryAdd(plan: RegistryAddPlan, skipRoute = false): s
  */
 export function writeRegistryFiles(plan: RegistryAddPlan, root: string): void {
 	checkRegistryTargets(plan, root);
-	for (const file of plan.files) {
-		const target = path.join(root, file.target);
-		fs.mkdirSync(path.dirname(target), { recursive: true });
-		// never over a file that appeared since the plan was made
-		fs.writeFileSync(target, file.content, { flag: "wx" });
+	const created: string[] = [];
+	try {
+		for (const file of plan.files) {
+			const target = path.join(root, file.target);
+			// the first folder that was not there, if any
+			const folder = fs.mkdirSync(path.dirname(target), { recursive: true });
+			if (folder) {
+				created.push(folder);
+			}
+			// never over a file that appeared since the plan was made
+			fs.writeFileSync(target, file.content, { flag: "wx" });
+			created.push(target);
+		}
+	} catch (error) {
+		// all or nothing: only what this run created is removed
+		for (const entry of created.reverse()) {
+			fs.rmSync(entry, { recursive: true, force: true });
+		}
+		throw error;
 	}
 }
 

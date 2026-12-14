@@ -4,8 +4,8 @@ import { Util } from "../util/Util";
 import { ProjectConfig } from "../util/ProjectConfig";
 import { getConfiguredRegistries, resolveRegistry } from "./config";
 import { RegistryConfigEntry } from "./sources";
-import { FetchLike, RegistryError, RegistryProjectItem } from "./types";
-import { isProjectFilePath, isUtf8Text, parseRegistryId, UNPRINTABLE } from "./validate";
+import { FetchLike, RegistryError, RegistryProjectItem, UNPRINTABLE } from "./types";
+import { isProjectFilePath, isUtf8Text, parseRegistryId } from "./validate";
 
 const PACKAGE_FILE = "package.json";
 /** Scripts npm runs on its own when the packages of a project are installed */
@@ -24,13 +24,19 @@ const SENSITIVE_FILES: [RegExp, string][] = [
 	[/(^|\/)bunfig\.toml$/i, "bun configuration"],
 	[/(^|\/)binding\.gyp$/i, "native build, runs when the packages are installed"],
 	[/^\.github\/workflows\//i, "CI workflow"],
-	[/^(\.gitlab-ci\.yml|azure-pipelines\.yml|Jenkinsfile|\.circleci\/.*)$/i, "CI pipeline"],
+	[/^\.(gitea|forgejo)\/workflows\//i, "CI workflow"],
+	[/^(\.gitlab-ci\.yml|azure-pipelines\.ya?ml|bitbucket-pipelines\.yml|\.travis\.yml|\.drone\.yml|\.woodpecker(\.ya?ml|\/.*)|Jenkinsfile|\.circleci\/.*)$/i,
+		"CI pipeline"],
 	[/(^|\/)(\.husky|\.githooks)\//i, "git hook"],
 	[/(^|\/)(\.pre-commit-config\.yaml|lefthook\.ya?ml)$/i, "git hook"],
 	[/(^|\/)\.vscode\/(tasks|settings|launch)\.json$/i, "editor configuration"],
 	[/(^|\/)(\.devcontainer\/.*|\.devcontainer\.json)$/i, "dev container"],
 	[/(^|\/)\.envrc$/i, "shell environment"],
-	[/(^|\/)(\.claude\/.*|\.cursor\/.*|\.mcp\.json|\.vscode\/mcp\.json)$/i, "AI agent configuration"]
+	[/(^|\/)(\.claude\/.*|\.cursor\/.*|\.gemini\/.*|\.codex\/.*|\.windsurf\/.*|\.agents\/.*|\.mcp\.json|\.vscode\/mcp\.json)$/i,
+		"AI agent configuration"],
+	// read by an agent in the folder they are in, not only at the root
+	[/(^|\/)((AGENTS|CLAUDE|GEMINI)\.md|\.cursorrules|\.windsurfrules|\.clinerules)$/i, "AI agent instructions"],
+	[/^\.github\/(copilot-instructions\.md|instructions\/.*|prompts\/.*)$/i, "AI agent instructions"]
 ];
 
 export interface RegistryNewRequest {

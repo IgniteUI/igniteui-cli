@@ -1,12 +1,16 @@
 import { TemplateDependency } from "../types/TemplateDependency";
 
+/** Control characters, and the ones that reorder or hide text in a terminal */
+export const UNPRINTABLE = /[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+
 /** Failure of a registry operation; `code` is stable, `message` is for people */
 export class RegistryError extends Error {
 	/** HTTP status of the answer the error comes from */
 	public status?: number;
 
 	constructor(public code: RegistryErrorCode, message: string) {
-		super(message);
+		// a message is printed, and parts of it come from a registry or a project's configuration
+		super(message.replace(UNPRINTABLE, " "));
 		this.name = "RegistryError";
 	}
 }

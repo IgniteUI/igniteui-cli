@@ -1,6 +1,6 @@
 import {
 	buildRegistry, Config, createRegistrySource, getConfiguredRegistries, GoogleAnalytics, isRegistryNamespace, isRegistryProject, ProjectConfig,
-	readRegistrySource, REGISTRY_CUSTOM_FRAMEWORK, RegistryConfigEntry, RegistryError, RegistryProblem, resolveRegistry, Util, validateRegistry
+	readRegistrySource, REGISTRY_CUSTOM_FRAMEWORK, RegistryConfigEntry, RegistryError, RegistryProblem, resolveRegistry, UNPRINTABLE, Util, validateRegistry
 } from "@igniteui/cli-core";
 import * as path from "path";
 import { ArgumentsCamelCase } from "yargs";
@@ -30,7 +30,7 @@ function describe(entry: RegistryConfigEntry): string {
 	} catch {
 		// the address only: other fields of an entry are not for the terminal
 		const url = typeof entry === "string" ? entry : entry?.url;
-		return typeof url === "string" ? `${url} (not valid)` : "(not valid)";
+		return typeof url === "string" ? `${url.replace(UNPRINTABLE, " ")} (not valid)` : "(not valid)";
 	}
 }
 

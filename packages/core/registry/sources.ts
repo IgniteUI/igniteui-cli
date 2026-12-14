@@ -1,15 +1,15 @@
 import { Util } from "../util/Util";
 import { registryGet, registryGetJson as getJson } from "./http";
 import {
-	FetchLike, RegistryCredentials, RegistryError, RegistryIndex, RegistryItem, RegistryItemFile, RegistryProjectItem, RegistrySource
+	FetchLike, RegistryCredentials, RegistryError, RegistryIndex, RegistryItem, RegistryItemFile, RegistryProjectItem, RegistrySource,
+	UNPRINTABLE
 } from "./types";
 import {
 	checkItemType, decodeItemFiles, isProjectFilePath, isRegistryFilePath, REGISTRY_LIMITS, RegistryFileLimits, validateIndex,
-	validateItem, validateProject, UNPRINTABLE
+	validateItem, validateProject, REGISTRY_INDEX_NAME as INDEX_NAME
 } from "./validate";
 
 const NAME_PLACEHOLDER = "{name}";
-const INDEX_NAME = "registry";
 const GITHUB_PREFIX = "github:";
 const GITHUB_API = "https://api.github.com";
 const GITHUB_RAW_MEDIA = "application/vnd.github.raw+json";

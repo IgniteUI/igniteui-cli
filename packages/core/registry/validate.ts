@@ -1,6 +1,6 @@
 import { TemplateDependency } from "../types/TemplateDependency";
 import {
-	RegistryError, RegistryIndex, RegistryIndexItem, RegistryItem, RegistryItemFile, RegistryProjectItem
+	RegistryError, RegistryIndex, RegistryIndexItem, RegistryItem, RegistryItemFile, RegistryProjectItem, UNPRINTABLE
 } from "./types";
 
 export const REGISTRY_LIMITS = {
@@ -36,6 +36,13 @@ const IMPORT_SOURCE_PATTERN =
 	/^(<%=igxPackage%>|<%=dockManagerPackage%>|(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
 
+/** `registry` is the name of the index, in the address of an HTTPS registry and in the folder `ig registry build` writes */
+export const REGISTRY_INDEX_NAME = "registry";
+
+export function isRegistryItemId(value: unknown): value is string {
+	return typeof value === "string" && ITEM_ID_PATTERN.test(value) && value !== REGISTRY_INDEX_NAME;
+}
+
 export function isRegistryNamespace(value: unknown): value is string {
 	return typeof value === "string" && NAMESPACE_PATTERN.test(value);
 }
@@ -43,7 +50,7 @@ export function isRegistryNamespace(value: unknown): value is string {
 /** Splits `@namespace/item`; null for anything else */
 export function parseRegistryId(value: string): { namespace: string, id: string } | null {
 	const [namespace, id, ...rest] = value.split("/");
-	if (rest.length || !isRegistryNamespace(namespace) || !ITEM_ID_PATTERN.test(id ?? "")) {
+	if (rest.length || !isRegistryNamespace(namespace) || !isRegistryItemId(id)) {
 		return null;
 	}
 	return { namespace, id };
@@ -56,9 +63,6 @@ export function parseRegistryId(value: string): { namespace: string, id: string 
 export function isSafeRelativePath(filePath: unknown): filePath is string {
 	return isContainedPath(filePath) && !isHiddenPath(filePath);
 }
-
-/** Control characters, and the ones that reorder or hide text in a terminal */
-export const UNPRINTABLE = /[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
 
 function isContainedPath(filePath: unknown): filePath is string {
 	if (typeof filePath !== "string" || !filePath || filePath.length > 260
@@ -91,9 +95,24 @@ const GITHUB_TEMPLATE_PATTERNS = [
 // links to other sites in the issue chooser
 const GITHUB_CHOOSER_CONFIG = /\/config\.[^/]+$/i;
 
+// read in any folder: by a package manager, a native build or an AI agent
+const TOOL_FILES = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|binding\.gyp|bunfig\.toml|pnpm-workspace\.yaml|(AGENTS|CLAUDE|GEMINI)\.md)$/i;
+// looked up from the folder a tool runs in: the configuration of a bundler, a test runner or a linter, and CI pipelines
+const TOOL_FILES_OUTSIDE_SOURCES =
+	/(^|\/)([^/]+\.(config|conf|workspace)\.[cm]?[jt]s|Jenkinsfile|azure-pipelines\.ya?ml|bitbucket-pipelines\.yml)$/i;
+
+/**
+ * Whether a file with an ordinary name is one a tool reads on its own, as code that runs in Node on the
+ * developer's machine or as instructions of an AI agent. A view template cannot add these, by the rule of
+ * the dot files. The lists are fixed here, and a change of them is a security decision.
+ */
+export function isRegistryToolFile(filePath: string): boolean {
+	return TOOL_FILES.test(filePath) || (!/^src\//i.test(filePath) && TOOL_FILES_OUTSIDE_SOURCES.test(filePath));
+}
+
 /** Whether an item can add a file at this path: a safe path, one of the allowed dot files or a GitHub template */
 export function isRegistryFilePath(filePath: unknown): filePath is string {
-	if (!isContainedPath(filePath)) {
+	if (!isContainedPath(filePath) || isRegistryToolFile(filePath)) {
 		return false;
 	}
 	if (!isHiddenPath(filePath)) {
@@ -115,10 +134,23 @@ export function isProjectFilePath(filePath: unknown): filePath is string {
 		&& filePath.toLowerCase() !== "ignite-ui-cli.json";
 }
 
+const BUILT_IN_PROJECT_TYPES: { [framework: string]: string } = { angular: "igx-ts", react: "igr-ts", webcomponents: "igc-ts" };
+
+/** The path, with its placeholders, of the file an Angular item's route and imports are written for */
+export const ANGULAR_COMPONENT_FILE = "src/app/__path__/__filePrefix__.ts";
+
+/** What `ig add` could not do with an item that is valid as data; undefined when there is nothing */
+export function registryItemProblem(item: { framework: string, type?: string, files: RegistryItemFile[] }): string | undefined {
+	return item.framework === "angular" && item.type !== PROJECT_TYPE && !item.files.some(file => file.path === ANGULAR_COMPONENT_FILE)
+		? `An Angular template needs the component file ${ANGULAR_COMPONENT_FILE}; the route and the imports are written for it.`
+		: undefined;
+}
+
 export const REGISTRY_PROJECT_FRAMEWORKS: readonly string[] = ["angular", "react", "webcomponents", "custom"];
 
 export const REGISTRY_FILE_PATH_HINT = "Dot files and folders are refused, except " +
-	`${REGISTRY_DOT_FILES.join(", ")} and the issue and pull request templates of .github.`;
+	`${REGISTRY_DOT_FILES.join(", ")} and the issue and pull request templates of .github. So are files a tool reads on its own: ` +
+	"package.json, binding.gyp, AGENTS.md and the like in any folder, and *.config.js or .ts files and CI pipelines outside src.";
 
 /** Whether a file is text that placeholders can be replaced in; anything else is copied as it is */
 export function isUtf8Text(data: Buffer): boolean {
@@ -300,7 +332,7 @@ export function validateIndex(raw: unknown): RegistryIndex {
 		items: items.map(entry => record(entry, "An entry of the registry index"))
 		.filter(item => isTemplateType(item.type) || item.type === PROJECT_TYPE)
 		.map((item): RegistryIndexItem => {
-			if (typeof item.id !== "string" || !ITEM_ID_PATTERN.test(item.id)) {
+			if (!isRegistryItemId(item.id)) {
 				invalid(`The registry index has an entry with an id that is not allowed.`);
 			}
 			if (item.path !== undefined && !isSafeRelativePath(item.path)) {
@@ -406,6 +438,11 @@ export function validateProject(raw: unknown, files: RegistryItemFile[], expecte
 	// not jquery: `ig start` loads a file of such a project into the CLI
 	if (!REGISTRY_PROJECT_FRAMEWORKS.includes(meta.framework as string)) {
 		invalid(`A project template is for one of ${REGISTRY_PROJECT_FRAMEWORKS.join(", ")}.`);
+	}
+	// the built-in commands look the project type up in the framework's own list
+	const builtInType = BUILT_IN_PROJECT_TYPES[meta.framework as string];
+	if (builtInType && meta.projectType !== builtInType) {
+		invalid(`A project template for ${meta.framework} has the projectType "${builtInType}".`);
 	}
 
 	const item: RegistryProjectItem = {

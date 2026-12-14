@@ -260,6 +260,24 @@ describe("Unit - Registry build and validate", () => {
 			expect(fs.readdirSync(authoring)).not.toContain("registry.json");
 		});
 
+		it("refuses the id of the index and an Angular template without its component file", async () => {
+			template("index", meta({ id: "registry" }));
+			template("ng-bare", meta({ id: "ng-bare", framework: "angular", projectType: "igx-ts" }), { "src/app/__path__/view.ts": "x" });
+			template("ng-view", meta({ id: "ng-view", framework: "angular", projectType: "igx-ts" }), { "src/app/__path__/__filePrefix__.ts": "x" });
+
+			await subcommand("validate")(args({ source: authoring }));
+
+			const output = errors.join("");
+			expect(output).toContain(`index: The "id" in template.json cannot be "registry"`);
+			expect(output).toContain("ng-bare: An Angular template needs the component file src/app/__path__/__filePrefix__.ts");
+			expect(output).not.toContain("ng-view: ");
+
+			errors = [];
+			await subcommand("build")(args({ source: authoring, out: path.join(authoring, "out") }));
+			expect(errors.join("")).toContain("Nothing was written.");
+			expect(fs.existsSync(path.join(authoring, "out"))).toBeFalse();
+		});
+
 		it("passes a folder of valid templates", async () => {
 			template("nested/orders", meta());
 			await subcommand("validate")(args({ source: authoring }));
@@ -449,6 +467,7 @@ describe("Unit - Registry build and validate", () => {
 				template(id, projectMeta({ id }), { "package.json": "{}", [filePath]: "x" });
 			}
 			template("typed", projectMeta({ id: "typed", placeholders: "no" }), { "package.json": "{}" });
+			template("label", projectMeta({ id: "label", framework: "angular", projectType: "acme-ng" }), { "package.json": "{}" });
 			template("as-is", projectMeta({ id: "as-is", placeholders: false }), { "package.json": "{}", "apps/web/ignite-ui-cli.json": "{}" });
 
 			await subcommand("validate")(args({ source: authoring }));
@@ -459,7 +478,8 @@ describe("Unit - Registry build and validate", () => {
 			expect(output).toContain("config: files/ignite-ui-cli.json is a path that is not allowed in a project template.");
 			expect(output).toContain(`typed: "placeholders" must be true or false.`);
 			expect(output).not.toContain("as-is:");
-			expect(output).toContain("4 of 7 templates have problems.");
+			expect(output).toContain(`label: A project template for angular has the projectType "igx-ts".`);
+			expect(output).toContain("5 of 8 templates have problems.");
 
 			const item = readRegistrySource(authoring).items.find(x => x.item.id === "as-is")!.item;
 			expect(isRegistryProject(item) && item.placeholders).toBeFalse();
