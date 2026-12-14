@@ -264,6 +264,18 @@ describe("Unit - Registry commands", () => {
 			expect(fs.existsSync(path.join(project, "src/app/reports/open-orders/open-orders.tsx"))).toBeTrue();
 		});
 
+		it("writes a description as it is, without reading replacement patterns in it", async () => {
+			const description = "costs $' and $` and $& and $$";
+			routes["https://templates.example/r/orders-grid.json"] = item({
+				description,
+				files: [{ path: "src/app/__path__/__filePrefix__.tsx", content: "// $(description)\nexport default 1;\n" }]
+			});
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", skipRoute: true, yes: true }));
+
+			expect(errors).toEqual([]);
+			expect(fs.readFileSync(path.join(project, "src/app/orders/orders.tsx"), "utf8")).toBe(`// ${description}\nexport default 1;\n`);
+		});
+
 		it("refuses an item of a type this version does not know", async () => {
 			routes["https://templates.example/r/orders-grid.json"] = item({ type: "theme" });
 			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", skipRoute: true, yes: true }));
@@ -597,6 +609,24 @@ describe("Unit - Registry commands", () => {
 
 			expect(fs.readdirSync(path.join(project, "src"))).toEqual(["taken.ts"]);
 			expect(fs.readFileSync(path.join(project, "src/taken.ts"), "utf8")).toBe("mine");
+		});
+
+		it("removes a file that was only written in part", () => {
+			fs.mkdirSync(path.join(project, "src"), { recursive: true });
+			const files = [{ target: "src/first.ts", content: Buffer.from("x") }, { target: "src/second.ts", content: Buffer.from("x") }];
+			const realFs = require("fs");
+			const write = realFs.writeFileSync;
+			let writes = 0;
+			spyOn(realFs, "writeFileSync").and.callFake(((file: never, data: never) => {
+				if (++writes === 2) {
+					throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
+				}
+				write(file, data);
+			}) as never);
+
+			expect(() => writeRegistryFiles({ files } as never, project)).toThrowError(/no space left/);
+
+			expect(fs.readdirSync(path.join(project, "src"))).toEqual([]);
 		});
 
 		it("writes the global config with --global", () => {

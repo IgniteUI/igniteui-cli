@@ -95,8 +95,8 @@ const GITHUB_TEMPLATE_PATTERNS = [
 // links to other sites in the issue chooser
 const GITHUB_CHOOSER_CONFIG = /\/config\.[^/]+$/i;
 
-// read in any folder: by a package manager, a native build or an AI agent
-const TOOL_FILES = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|binding\.gyp|bunfig\.toml|pnpm-workspace\.yaml|nodemon\.json|(AGENTS|CLAUDE|GEMINI)\.md)$/i;
+// read in any folder: by a package manager, a native build, an AI agent or this CLI
+const TOOL_FILES = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|ignite-ui-cli\.json|binding\.gyp|bunfig\.toml|pnpm-workspace\.yaml|nodemon\.json|(AGENTS|CLAUDE|GEMINI)\.md)$/i;
 // looked up from the folder a tool runs in: the configuration of a bundler, a test runner or a linter, and CI pipelines.
 // JSON too: such a file names the code to run (a Babel plugin, a Jest setup file)
 const TOOL_FILES_OUTSIDE_SOURCES = new RegExp("(^|/)(" + [

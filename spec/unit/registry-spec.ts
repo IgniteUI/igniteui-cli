@@ -107,7 +107,8 @@ describe("Unit - Template registries", () => {
 				"vite.config.ts", "postcss.config.js", "babel.config.cjs", "eslint.config.mjs", "packages/x/jest.config.mts",
 				"karma.conf.js", "proxy.conf.js", "vitest.workspace.ts", "__filePrefix__.config.js", "Jenkinsfile",
 				"azure-pipelines.yml", "bitbucket-pipelines.yml", "babel.config.json", "tools/jest.config.json", "nodemon.json",
-				"src/nodemon.json", "webpack.config.babel.js", "gulpfile.js", "Gruntfile.ts", "gulpfile.babel.js"
+				"src/nodemon.json", "yarn.lock", "apps/site/pnpm-lock.yaml", "bun.lock", "bun.lockb", "ignite-ui-cli.json",
+				"src/Ignite-UI-CLI.json", "webpack.config.babel.js", "gulpfile.js", "Gruntfile.ts", "gulpfile.babel.js"
 			];
 			for (const value of refused) {
 				expect(isRegistryFilePath(value)).withContext(value).toBeFalse();

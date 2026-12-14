@@ -135,7 +135,7 @@ export async function planRegistryAdd(request: RegistryAddRequest): Promise<Regi
 	const seen = new Set<string>();
 	for (const file of item.files) {
 		// checked again here: the name given on the command line is part of the path by now
-		const target = Util.applyConfigTransformation(file.path, pathConfig).replace(/\\/g, "/");
+		const target = replacePlaceholders(file.path, pathConfig).replace(/\\/g, "/");
 		if (!isRegistryFilePath(target)) {
 			throw new RegistryError("invalid_payload", `${itemId} would write outside the project or to a protected path: ${target}`);
 		}
@@ -157,12 +157,12 @@ export async function planRegistryAdd(request: RegistryAddRequest): Promise<Regi
 			...(hidden ? { hidden } : {}),
 			content: Util.isImageFile(target) || !isUtf8Text(file.data)
 				? file.data
-				: Buffer.from(Util.applyConfigTransformation(file.data.toString(), contentConfig))
+				: Buffer.from(replacePlaceholders(file.data.toString(), contentConfig))
 		});
 	}
 
 	// the route and the imports are written for this file; without it the project would be left half changed
-	const componentFile = Util.applyConfigTransformation(ANGULAR_COMPONENT_FILE, pathConfig).replace(/\\/g, "/");
+	const componentFile = replacePlaceholders(ANGULAR_COMPONENT_FILE, pathConfig).replace(/\\/g, "/");
 	if (framework === "angular" && !files.some(file => file.target === componentFile)) {
 		throw new RegistryError("invalid_payload", `${itemId} has no component file (${ANGULAR_COMPONENT_FILE}), so it cannot be added.`);
 	}
@@ -175,6 +175,14 @@ export async function planRegistryAdd(request: RegistryAddRequest): Promise<Regi
 		itemId, name, version: item.version, location: registry.location, template, files, skipped, warnings,
 		...(item.notes ? { notes: item.notes } : {})
 	};
+}
+
+// the values come from a registry: `$'` and the like in one must not be read as a replacement pattern
+function replacePlaceholders(data: string, configuration: { [key: string]: string }): string {
+	for (const key of Object.keys(configuration)) {
+		data = data.split(key).join(configuration[key]);
+	}
+	return data;
 }
 
 /** What the user is shown before they confirm */
@@ -209,8 +217,13 @@ export function writeRegistryFiles(plan: RegistryAddPlan, root: string): void {
 				created.push(folder);
 			}
 			// never over a file that appeared since the plan was made
-			fs.writeFileSync(target, file.content, { flag: "wx" });
+			const descriptor = fs.openSync(target, "wx");
 			created.push(target);
+			try {
+				fs.writeFileSync(descriptor, file.content);
+			} finally {
+				fs.closeSync(descriptor);
+			}
 		}
 	} catch (error) {
 		// all or nothing: only what this run created is removed
@@ -221,17 +234,24 @@ export function writeRegistryFiles(plan: RegistryAddPlan, root: string): void {
 	}
 }
 
-/** Refuses a plan with a file that a link or junction in the project would take out of it */
+/** Refuses a plan with a file that a link or junction in the project would take out of it or to a protected path */
 export function checkRegistryTargets(plan: RegistryAddPlan, root: string): void {
 	const base = fs.realpathSync(root);
 	for (const file of plan.files) {
-		let folder = path.dirname(path.join(root, file.target));
+		const target = path.join(root, file.target);
+		let folder = path.dirname(target);
 		while (!fs.existsSync(folder)) {
 			folder = path.dirname(folder);
 		}
 		const real = fs.realpathSync(folder);
 		if (real !== base && !real.startsWith(base + path.sep)) {
 			throw new RegistryError("invalid_payload", `${file.target} would be written outside the project, through a link. Nothing was written.`);
+		}
+		// where the file ends up: a link to .github/workflows or node_modules is no way around the path rules
+		const resolved = path.relative(base, path.join(real, path.relative(folder, target))).replace(/\\/g, "/");
+		if (!isRegistryFilePath(resolved)) {
+			throw new RegistryError("invalid_payload",
+				`${file.target} would be written to a protected path (${resolved}), through a link. Nothing was written.`);
 		}
 	}
 }

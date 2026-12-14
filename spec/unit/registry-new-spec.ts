@@ -417,6 +417,23 @@ describe("Unit - ig new from a template registry", () => {
 		expect(fs.existsSync("src/ok.ts")).toBeFalse();
 	});
 
+	it("does not let a view template write through a link to a protected folder of the project", async () => {
+		await create();
+		const app = path.join(work, "My App");
+		fs.mkdirSync(path.join(app, ".github", "workflows"), { recursive: true });
+		fs.symlinkSync(path.join(app, ".github", "workflows"), path.join(app, "src", "views"), "junction");
+		routes["https://templates.example/r/vue-card.json"] = {
+			id: "vue-card", framework: "custom", projectType: "vue-ts", version: "1.0.0",
+			files: [{ path: "src/ok.ts", content: "x" }, { path: "src/views/__filePrefix__.yml", content: "x" }]
+		};
+		process.chdir(app);
+		await addCmd.handler(args({ template: "@acme/vue-card", name: "card", yes: true }));
+
+		expect(errors.pop()).toContain("would be written to a protected path (.github/workflows/card.yml), through a link");
+		expect(fs.readdirSync(path.join(app, ".github", "workflows"))).toEqual([]);
+		expect(fs.existsSync("src/ok.ts")).toBeFalse();
+	});
+
 	it("is offered by the wizard only when a registry is configured", async () => {
 		const session = new PromptSession() as unknown as {
 			registryProjectsChoice(): string | undefined, createProjectFromRegistry(name: string): Promise<void>
