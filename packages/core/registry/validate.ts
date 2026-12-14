@@ -96,10 +96,14 @@ const GITHUB_TEMPLATE_PATTERNS = [
 const GITHUB_CHOOSER_CONFIG = /\/config\.[^/]+$/i;
 
 // read in any folder: by a package manager, a native build or an AI agent
-const TOOL_FILES = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|binding\.gyp|bunfig\.toml|pnpm-workspace\.yaml|(AGENTS|CLAUDE|GEMINI)\.md)$/i;
-// looked up from the folder a tool runs in: the configuration of a bundler, a test runner or a linter, and CI pipelines
-const TOOL_FILES_OUTSIDE_SOURCES =
-	/(^|\/)([^/]+\.(config|conf|workspace)\.[cm]?[jt]s|Jenkinsfile|azure-pipelines\.ya?ml|bitbucket-pipelines\.yml)$/i;
+const TOOL_FILES = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|binding\.gyp|bunfig\.toml|pnpm-workspace\.yaml|nodemon\.json|(AGENTS|CLAUDE|GEMINI)\.md)$/i;
+// looked up from the folder a tool runs in: the configuration of a bundler, a test runner or a linter, and CI pipelines.
+// JSON too: such a file names the code to run (a Babel plugin, a Jest setup file)
+const TOOL_FILES_OUTSIDE_SOURCES = new RegExp("(^|/)(" + [
+	"[^/]+\\.(config|conf|workspace)(\\.[\\w-]+)?\\.([cm]?[jt]s|json)",
+	"(gulpfile|gruntfile)(\\.[\\w-]+)?\\.[cm]?[jt]s",
+	"Jenkinsfile", "azure-pipelines\\.ya?ml", "bitbucket-pipelines\\.yml"
+].join("|") + ")$", "i");
 
 /**
  * Whether a file with an ordinary name is one a tool reads on its own, as code that runs in Node on the
@@ -150,7 +154,7 @@ export const REGISTRY_PROJECT_FRAMEWORKS: readonly string[] = ["angular", "react
 
 export const REGISTRY_FILE_PATH_HINT = "Dot files and folders are refused, except " +
 	`${REGISTRY_DOT_FILES.join(", ")} and the issue and pull request templates of .github. So are files a tool reads on its own: ` +
-	"package.json, binding.gyp, AGENTS.md and the like in any folder, and *.config.js or .ts files and CI pipelines outside src.";
+	"package.json, binding.gyp, AGENTS.md and the like in any folder, and *.config.js, .ts or .json files and CI pipelines outside src.";
 
 /** Whether a file is text that placeholders can be replaced in; anything else is copied as it is */
 export function isUtf8Text(data: Buffer): boolean {

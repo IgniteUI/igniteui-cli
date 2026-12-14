@@ -51,7 +51,7 @@ const command: CommandType = {
 			if (argv.type && !argv.framework) {
 				return Util.error("'--type' requires '--framework'", "red");
 			}
-			return listRegistry(argv.registry, argv.framework, argv.type);
+			return listRegistry(argv.registry, argv.framework, argv.type, !inProject);
 		}
 
 		if (!inProject && !argv.framework) {

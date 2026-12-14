@@ -1,6 +1,6 @@
 import { App, Config, GoogleAnalytics, PackageManager, ProjectConfig, TEMPLATE_MANAGER, Util } from "@igniteui/cli-core";
 import * as fs from "fs";
-import * as os from "os";
+const os = require("os"); // the module itself: a namespace import cannot be spied on
 import * as path from "path";
 import { default as addCmd } from "../../packages/cli/lib/commands/add";
 import { default as aiConfigCmd } from "../../packages/cli/lib/commands/ai-config";
@@ -24,6 +24,8 @@ describe("Unit - commands in a project of the custom framework", () => {
 		process.chdir(tempRoot);
 		config = { project: { framework: "custom", projectType: "vue-ts", components: [] } } as unknown as Config;
 
+		// the registries of the developer's own global configuration are not part of the specs
+		spyOn(os, "homedir").and.returnValue(path.join(tempRoot, "home"));
 		spyOn(GoogleAnalytics, "post");
 		spyOn(Util, "log");
 		spyOn(Util, "error");

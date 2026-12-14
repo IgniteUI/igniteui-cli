@@ -106,13 +106,15 @@ describe("Unit - Template registries", () => {
 				"native/binding.gyp", "bunfig.toml", "pnpm-workspace.yaml", "AGENTS.md", "src/app/__path__/CLAUDE.md", "docs/gemini.md",
 				"vite.config.ts", "postcss.config.js", "babel.config.cjs", "eslint.config.mjs", "packages/x/jest.config.mts",
 				"karma.conf.js", "proxy.conf.js", "vitest.workspace.ts", "__filePrefix__.config.js", "Jenkinsfile",
-				"azure-pipelines.yml", "bitbucket-pipelines.yml"
+				"azure-pipelines.yml", "bitbucket-pipelines.yml", "babel.config.json", "tools/jest.config.json", "nodemon.json",
+				"src/nodemon.json", "webpack.config.babel.js", "gulpfile.js", "Gruntfile.ts", "gulpfile.babel.js"
 			];
 			for (const value of refused) {
 				expect(isRegistryFilePath(value)).withContext(value).toBeFalse();
 			}
 			// in the sources a name like these is a file of the app
-			for (const value of ["src/app/__path__/__filePrefix__.config.ts", "src/app/app.config.ts", "src/config.ts", "config/routes.ts", "docs/agents-guide.md"]) {
+			for (const value of ["src/app/__path__/__filePrefix__.config.ts", "src/app/app.config.ts", "src/config.ts", "config/routes.ts", "docs/agents-guide.md",
+				"src/assets/app.config.json", "public/config.json", "data/orders.json"]) {
 				expect(isRegistryFilePath(value)).withContext(value).toBeTrue();
 			}
 		});

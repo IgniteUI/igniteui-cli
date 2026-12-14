@@ -1,13 +1,5 @@
 import Jasmine = require("jasmine");
 import { DisplayProcessor, SpecReporter } from "jasmine-spec-reporter";
-import * as fs from "fs";
-import * as os from "os";
-import * as path from "path";
-
-// an empty home folder for the run: the global configuration of the developer, its registries among it, is not part of any spec
-const home = fs.mkdtempSync(path.join(os.tmpdir(), "igniteui-cli-spec-home-"));
-process.env.HOME = process.env.USERPROFILE = home;
-process.on("exit", () => fs.rmSync(home, { recursive: true, force: true }));
 
 class CustomProcessor extends DisplayProcessor {
 	public displayJasmineStarted(info: jasmine.SuiteInfo, log: string): string {

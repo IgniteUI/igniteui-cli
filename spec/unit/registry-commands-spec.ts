@@ -434,6 +434,19 @@ describe("Unit - Registry commands", () => {
 			expect(output).toContain("WARNING It was written for @infragistics/igniteui-angular ^19.0.0; this project asks for ^21.0.0.");
 		});
 
+		it("reports a view it could not register, with the files written and recorded", async () => {
+			write("src/app/app.routes.ts", emptyRoutes);
+			const template = (await import("@igniteui/angular-templates")).IgniteUIForAngularTemplate;
+			spyOn(template.prototype, "registerInProject").and.throwError("no routes array");
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "Open Orders", yes: true }));
+
+			expect(errors.join("")).toContain("The files were written, but the view could not be registered in the app: no routes array");
+			expect(process.exitCode).toBe(1);
+			expect(fs.existsSync(path.join(project, "src/app/open-orders/open-orders.ts"))).toBeTrue();
+			expect(readConfig().project.registryItems).toEqual([{ id: "@acme/orders-grid", version: "1.2.0", name: "Open Orders" }]);
+			expect(logs.join("\n")).not.toContain("added.");
+		});
+
 		it("writes nothing for an item without the component file", async () => {
 			routes["https://templates.example/r/orders-grid.json"] = angularItem({
 				files: [{ path: "src/app/__path__/view.component.ts", content: component }]
