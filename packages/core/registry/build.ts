@@ -50,14 +50,24 @@ function templateFolders(root: string, relative = "", depth = 0): string[] {
 		.flatMap(entry => templateFolders(root, relative ? `${relative}/${entry.name}` : entry.name, depth + 1));
 }
 
+// a link is refused, never followed: it could publish a file from outside the template folder
 function listFiles(dir: string, relative = ""): string[] {
-	if (!fs.existsSync(path.join(dir, relative))) {
-		return [];
+	if (!relative) {
+		const stats = fs.lstatSync(dir, { throwIfNoEntry: false });
+		if (!stats) {
+			return [];
+		}
+		if (!stats.isDirectory()) {
+			throw new RegistryError("invalid_payload", `${FILES_FOLDER} is not a folder.`);
+		}
 	}
 	return fs.readdirSync(path.join(dir, relative), { withFileTypes: true })
 		.sort((a, b) => a.name.localeCompare(b.name))
 		.flatMap(entry => {
 			const entryPath = relative ? `${relative}/${entry.name}` : entry.name;
+			if (!entry.isDirectory() && !entry.isFile()) {
+				throw new RegistryError("invalid_payload", `${FILES_FOLDER}/${entryPath} is a link or a special file; only files and folders can be published.`);
+			}
 			return entry.isDirectory() ? listFiles(dir, entryPath) : [entryPath];
 		});
 }

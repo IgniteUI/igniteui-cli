@@ -21,12 +21,24 @@ const CONTROL_PATTERN = /[\u0000-\u001f\u007f]/;
 const TEMPLATE_FILE = "template.json";
 const FILES_FOLDER = "files";
 
+const URL_USER_INFO = /^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i;
+
+/** A registry address for the terminal, without the user name and password a URL can carry */
+export function maskRegistryUrl(url: string): string {
+	return url.replace(URL_USER_INFO, "$1***@");
+}
+
 /** One JSON document per item at a URL with a `{name}` placeholder; `registry` in its place gives the index */
 export class HttpRegistrySource implements RegistrySource {
 	constructor(private urlTemplate: string, private fetch?: FetchLike, private credentials?: RegistryCredentials) {
 		if (!urlTemplate.startsWith("https://") || !urlTemplate.includes(NAME_PLACEHOLDER)) {
 			throw new RegistryError("invalid_registry_config",
-				`A registry URL must start with https:// and contain ${NAME_PLACEHOLDER}: ${urlTemplate}`);
+				`A registry URL must start with https:// and contain ${NAME_PLACEHOLDER}: ${maskRegistryUrl(urlTemplate)}`);
+		}
+		if (URL_USER_INFO.test(urlTemplate)) {
+			throw new RegistryError("invalid_registry_config",
+				`A registry URL cannot contain a user name or a password: ${maskRegistryUrl(urlTemplate)}. Save them as a header: ` +
+				"ig registry add <namespace> <url> --global --header 'Authorization: Bearer $" + "{TOKEN_VARIABLE}'");
 		}
 	}
 

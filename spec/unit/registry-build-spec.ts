@@ -486,4 +486,32 @@ describe("Unit - Registry build and validate", () => {
 			expect(registryItemDocument(item).placeholders).toBeFalse();
 		});
 	});
+
+	describe("the files folder", () => {
+		it("reports a template whose files is not a folder and reads the others", () => {
+			template("good", meta({ id: "good" }));
+			fs.mkdirSync(path.join(authoring, "broken"));
+			fs.writeFileSync(path.join(authoring, "broken", "template.json"), JSON.stringify(meta({ id: "broken" })));
+			fs.writeFileSync(path.join(authoring, "broken", "files"), "not a folder");
+
+			const { items, problems } = readRegistrySource(authoring);
+
+			expect(items.map(x => x.item.id)).toEqual(["good"]);
+			expect(problems).toEqual([{ item: "broken", message: "files is not a folder." }]);
+		});
+
+		it("does not follow a link to a folder outside the template", () => {
+			const outside = path.join(root, "outside");
+			fs.mkdirSync(outside);
+			fs.writeFileSync(path.join(outside, "secret.ts"), "SECRET");
+			template("linked", meta({ id: "linked" }));
+			fs.symlinkSync(outside, path.join(authoring, "linked", "files", "src", "leak"), "junction");
+
+			const { items, problems } = readRegistrySource(authoring);
+
+			expect(items).toEqual([]);
+			expect(problems.length).toBe(1);
+			expect(problems[0].message).toContain("files/src/leak is a link or a special file");
+		});
+	});
 });

@@ -578,6 +578,22 @@ describe("Unit - Registry commands", () => {
 			expect(readConfig().registries).toEqual({ "@acme": REGISTRY_URL });
 		});
 
+		it("refuses an address with a user name or a password and never prints them", () => {
+			subcommand("add")(args({ namespace: "@x", url: "https://user:hunter2@templates.example/{name}.json" }));
+			subcommand("add")(args({ namespace: "@x", url: "http://user:hunter2@templates.example/{name}.json" }));
+
+			expect(errors.length).toBe(2);
+			expect(errors[0]).toContain("cannot contain a user name or a password: https://***@templates.example/{name}.json");
+			expect(errors[0]).toContain("--header");
+			expect(readConfig().registries).toEqual({ "@acme": REGISTRY_URL });
+
+			writeConfig({ registries: { "@x": "https://user:hunter2@templates.example/{name}.json" } });
+			subcommand("list")(args({}));
+
+			expect(logs.join("\n")).toContain("https://***@templates.example/{name}.json (not valid)");
+			expect(logs.concat(errors).join("\n")).not.toContain("hunter2");
+		});
+
 		it("lists an entry it cannot read by its address only", () => {
 			writeConfig({ registries: { "@bad": { url: "http://templates.example/x", headers: { Authorization: "Bearer secret" } }, "@worse": { ref: 1 } } });
 			subcommand("list")(args({}));
