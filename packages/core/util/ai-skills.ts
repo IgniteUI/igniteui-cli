@@ -12,16 +12,18 @@ import { TEMPLATE_MANAGER } from "./GlobalConstants";
 
 
 /** Every value `--agents` accepts besides `none` */
-export const AI_AGENT_CHOICES = ["generic", "claude", "copilot", "cursor", "codex", "windsurf", "gemini", "junie"] as const;
+export const AI_AGENT_CHOICES = ["generic", "claude", "copilot", "antigravity", "cursor", "codex", "windsurf", "gemini", "junie"] as const;
 /** A value of `--agents` besides `none` */
 export type AIAgentTarget = typeof AI_AGENT_CHOICES[number];
 
 /**
- * The agents the prompts offer: one for each skills folder agents read, and Gemini, which reads
- * `.agents/skills` but not `AGENTS.md` and so needs its own `GEMINI.md`. The other values are still
- * accepted by `--agents` and write what `generic` writes.
+ * The agents the prompts offer: one for each skills folder agents read, and Antigravity, which Google moves Gemini CLI
+ * users to. It writes `.agents/skills` and a root `GEMINI.md`, which Antigravity reads, and so does Gemini CLI, which
+ * reads `AGENTS.md` only when its `context.fileName` setting lists it. The other values are still accepted by
+ * `--agents`: `gemini`, the earlier name of `antigravity`, writes what `antigravity` writes, and the rest write what
+ * `generic` writes.
  */
-export const AI_AGENT_PROMPT_CHOICES = ["generic", "claude", "copilot", "gemini"] as const satisfies readonly AIAgentTarget[];
+export const AI_AGENT_PROMPT_CHOICES = ["generic", "claude", "copilot", "antigravity"] as const satisfies readonly AIAgentTarget[];
 /** An agent the prompts offer */
 export type AIAgentPromptChoice = typeof AI_AGENT_PROMPT_CHOICES[number];
 
@@ -34,16 +36,18 @@ interface AIAgentLocations {
 }
 
 const GENERIC_LOCATIONS: AIAgentLocations = { skillsDir: ".agents/skills", instructionFile: "AGENTS.md" };
+const ANTIGRAVITY_LOCATIONS: AIAgentLocations = { skillsDir: GENERIC_LOCATIONS.skillsDir, instructionFile: "GEMINI.md" };
 
 /** Cursor, Codex, Windsurf/Devin and Junie read the generic locations, so they get what `generic` writes */
 const AI_AGENT_LOCATIONS: Record<AIAgentTarget, AIAgentLocations> = {
 	generic: GENERIC_LOCATIONS,
 	claude: { skillsDir: ".claude/skills", instructionFile: ".claude/CLAUDE.md" },
 	copilot: { skillsDir: ".github/skills", instructionFile: ".github/copilot-instructions.md" },
+	antigravity: ANTIGRAVITY_LOCATIONS,
 	cursor: GENERIC_LOCATIONS,
 	codex: GENERIC_LOCATIONS,
 	windsurf: GENERIC_LOCATIONS,
-	gemini: { skillsDir: GENERIC_LOCATIONS.skillsDir, instructionFile: "GEMINI.md" },
+	gemini: ANTIGRAVITY_LOCATIONS,
 	junie: GENERIC_LOCATIONS
 };
 
@@ -91,6 +95,7 @@ export const AI_AGENT_LABELS: Record<AIAgentTarget, string> = {
 	generic: "Generic (Add .agents/skills and AGENTS.md: Codex, Cursor, Junie, Devin, Copilot and others)",
 	claude: "Claude (Add .claude/skills and CLAUDE.md)",
 	copilot: "Copilot (Add .github/skills and copilot-instructions.md)",
+	antigravity: "Antigravity (Add .agents/skills and GEMINI.md)",
 	cursor: "Cursor (Add .agents/skills and AGENTS.md)",
 	codex: "Codex (Add .agents/skills and AGENTS.md)",
 	windsurf: "Windsurf/Devin (Add .agents/skills and AGENTS.md)",

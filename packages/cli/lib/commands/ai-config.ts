@@ -11,7 +11,6 @@ import {
 	InquirerWrapper,
 	Util,
 	type AiCodingAssistant,
-	AI_ASSISTANT_MCP_CONFIGS,
 	AI_ASSISTANT_CHOICES,
 	AI_ASSISTANT_LABELS,
 	AI_ASSISTANT_ALIASES,
@@ -37,9 +36,7 @@ export function configureMCP(assistants: AiCodingAssistantOption[]): AiCodingAss
 	if (!configured.length && !errors.length) {
 		Util.log("No MCP configuration selected. Skipping.");
 	}
-	for (const { assistant, modified } of configured) {
-		const { mcpFilePath } = AI_ASSISTANT_MCP_CONFIGS[assistant];
-
+	for (const { mcpFilePath, modified } of configured) {
 		if (!modified) {
 			Util.log(Util.greenCheck() + ` Ignite UI MCP servers already configured in ${mcpFilePath}`);
 		} else {
@@ -47,7 +44,7 @@ export function configureMCP(assistants: AiCodingAssistantOption[]): AiCodingAss
 		}
 	}
 	notes.forEach(note => Util.log(note));
-	return configured.map(x => x.assistant);
+	return [...new Set(configured.map(x => x.assistant))];
 }
 
 function logFileActions(result: AISkillsCopyResult): void {

@@ -34,7 +34,7 @@
     "playwright": "^1.58.2",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.57.0",
-    "vite": "^7.0.0",
+    "vite": "^7.3.8",
     "vite-plugin-pwa": "^1.2.0",
     "vite-plugin-static-copy": "^4.0.1",
     "vitest": "^4.1.0"

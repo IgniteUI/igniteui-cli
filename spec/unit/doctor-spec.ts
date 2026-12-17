@@ -784,6 +784,67 @@ describe("Unit - Doctor", () => {
 			mockFileSystem({ ".mcp.json": { mcpServers: MCP_SERVERS }, ".vscode/mcp.json": `{ "servers": ${JSON.stringify(MCP_SERVERS)}` });
 			expect(checkMcpConfig().status).toBe("ok");
 		});
+		describe("with a .gemini/settings.json", () => {
+			const geminiDetail = ".gemini/settings.json lists Ignite UI MCP servers, but Antigravity reads them from .agents/mcp_config.json, ";
+			it("warns when only it lists the Ignite UI servers, and points to .agents/mcp_config.json", () => {
+				mockFileSystem({ ".gemini/settings.json": { mcpServers: MCP_SERVERS } });
+				expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
+					status: "warn",
+					detail: "Ignite UI MCP servers configured in .gemini/settings.json; " + geminiDetail + "which doesn't exist",
+					fix: "Run: ig ai-config --assistants antigravity"
+				}));
+			});
+			it("warns next to another complete configuration", () => {
+				mockFileSystem({ ".gemini/settings.json": { mcpServers: MCP_SERVERS }, ".mcp.json": { mcpServers: MCP_SERVERS } });
+				expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
+					status: "warn",
+					detail: "Ignite UI MCP servers configured in .mcp.json, .gemini/settings.json; " + geminiDetail + "which doesn't exist",
+					fix: "Run: ig ai-config --assistants antigravity"
+				}));
+			});
+			it("names the servers .agents/mcp_config.json lacks", () => {
+				mockFileSystem({
+					".gemini/settings.json": { mcpServers: MCP_SERVERS },
+					".agents/mcp_config.json": { mcpServers: { "igniteui-theming": MCP_SERVERS["igniteui-theming"] } }
+				});
+				expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
+					status: "warn",
+					detail: "Ignite UI MCP servers configured in .gemini/settings.json; " + geminiDetail + "which lacks igniteui-cli",
+					fix: "Run: ig ai-config --assistants antigravity"
+				}));
+			});
+			it("asks to fix the JSON of .agents/mcp_config.json first", () => {
+				mockFileSystem({
+					".gemini/settings.json": { mcpServers: MCP_SERVERS },
+					".agents/mcp_config.json": `{ "mcpServers": {`
+				});
+				expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
+					status: "warn",
+					detail: "Ignite UI MCP servers configured in .gemini/settings.json; " + geminiDetail + "which is not a valid MCP configuration",
+					fix: "Fix .agents/mcp_config.json, then run: ig ai-config --assistants antigravity"
+				}));
+			});
+			it("passes when .agents/mcp_config.json lists the servers too", () => {
+				mockFileSystem({ ".gemini/settings.json": { mcpServers: MCP_SERVERS }, ".agents/mcp_config.json": { mcpServers: MCP_SERVERS } });
+				expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
+					status: "ok", detail: "Ignite UI MCP servers configured in .agents/mcp_config.json, .gemini/settings.json"
+				}));
+			});
+			it("reports it next to a .vscode/mcp.json", () => {
+				mockFileSystem({ ".gemini/settings.json": { mcpServers: MCP_SERVERS }, ".vscode/mcp.json": { servers: MCP_SERVERS } });
+				expect(checkMcpConfig()).toEqual(jasmine.objectContaining({
+					status: "warn",
+					detail: "Ignite UI MCP servers configured in .gemini/settings.json; " +
+						".vscode/mcp.json lists Ignite UI MCP servers, but VS Code reads it only in its deprecated Local harness; " +
+						geminiDetail + "which doesn't exist",
+					fix: "Run: ig ai-config --assistants generic; Run: ig ai-config --assistants antigravity"
+				}));
+			});
+			it("does not warn about a .gemini/settings.json that lists no Ignite UI server", () => {
+				mockFileSystem({ ".gemini/settings.json": { theme: "dark" }, ".mcp.json": { mcpServers: MCP_SERVERS } });
+				expect(checkMcpConfig()).toEqual(jasmine.objectContaining({ status: "ok" }));
+			});
+		});
 		it("checks only the bundled server outside a project and for jQuery", async () => {
 			mockFileSystem();
 			stubDocs();

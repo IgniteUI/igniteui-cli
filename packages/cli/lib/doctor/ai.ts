@@ -1,6 +1,7 @@
 import {
-	AI_AGENT_CHOICES, AI_LEGACY_LOCATIONS, type AILegacyLocation, App, FS_TOKEN, getInstructionFilePaths, getLegacyMcpConfigReport,
-	getMcpConfigStatus, getSkillsDirs, holdsIgniteUIInstructions, holdsIgniteUISkills, IFileSystem, McpConfigStatus
+	AI_AGENT_CHOICES, AI_LEGACY_LOCATIONS, type AILegacyLocation, App, FS_TOKEN, getGeminiCliMcpConfigReport, getInstructionFilePaths,
+	getLegacyMcpConfigReport, getMcpConfigStatus, getSkillsDirs, holdsIgniteUIInstructions, holdsIgniteUISkills, IFileSystem,
+	type LegacyMcpConfigReport, McpConfigStatus
 } from "@igniteui/cli-core";
 import { default as doc } from "../commands/doc";
 import { resolveMcpServerEntry } from "../commands/mcp";
@@ -29,13 +30,19 @@ export async function checkBundledServer(context: DoctorContext): Promise<CheckR
 
 export function checkMcpConfig(): CheckResult {
 	const configs = getMcpConfigStatus();
-	const legacy = getLegacyMcpConfigReport({ configs });
-	if (!legacy) {
+	const reports = [getLegacyMcpConfigReport({ configs }), getGeminiCliMcpConfigReport({ configs })]
+		.filter((report): report is LegacyMcpConfigReport => report !== null);
+	if (!reports.length) {
 		return checkMcpConfigFiles(configs);
 	}
-	// The legacy fix runs ai-config for .mcp.json, which does what AI_CONFIG_FIX would; an invalid file is fixed first
-	const result = checkMcpConfigFiles(configs, legacy.fix);
-	return { ...result, status: "warn", detail: `${result.detail}; ${legacy.detail}`, fix: result.fix ?? legacy.fix };
+	// A report's fix runs ai-config for the file it names, which does what AI_CONFIG_FIX would; an invalid file is fixed first
+	const fix = reports.map(report => report.fix).join("; ");
+	const result = checkMcpConfigFiles(configs, fix);
+	return {
+		...result, status: "warn",
+		detail: [result.detail, ...reports.map(report => report.detail)].join("; "),
+		fix: result.fix ?? fix
+	};
 }
 
 /** @param aiConfigFix the fix for a project that needs `ig ai-config` to write the servers */

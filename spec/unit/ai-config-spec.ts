@@ -197,6 +197,125 @@ describe("Unit - ai-config command", () => {
 			expect(mockFs.writeFile).toHaveBeenCalledWith(".cursor/mcp.json", jasmine.any(String));
 		});
 
+		it("writes Antigravity's .agents/mcp_config.json and Gemini CLI's .gemini/settings.json under mcpServers, without a type", () => {
+			const mockFs = createMockFs();
+			App.container.set(FS_TOKEN, mockFs);
+
+			expect(configureMCP(["antigravity"])).toEqual(["antigravity"]);
+
+			const expected = JSON.stringify({
+				mcpServers: { [IGNITEUI_SERVER_KEY]: igniteuiServer, [IGNITEUI_THEMING_SERVER_KEY]: igniteuiThemingServer }
+			}, null, 2) + "\n";
+			expect((mockFs.writeFile as jasmine.Spy).calls.allArgs())
+				.toEqual([[".agents/mcp_config.json", expected], [".gemini/settings.json", expected]]);
+			expect(Util.log).toHaveBeenCalledWith("✓ MCP servers configured in .agents/mcp_config.json");
+			expect(Util.log).toHaveBeenCalledWith("✓ MCP servers configured in .gemini/settings.json");
+		});
+
+		it("writes what antigravity writes for the gemini alias, with a note", () => {
+			const mockFs = createMockFs();
+			App.container.set(FS_TOKEN, mockFs);
+
+			expect(configureMCP(["gemini"])).toEqual(["antigravity"]);
+
+			expect((mockFs.writeFile as jasmine.Spy).calls.allArgs().map(args => args[0]))
+				.toEqual([".agents/mcp_config.json", ".gemini/settings.json"]);
+			expect(Util.log).toHaveBeenCalledWith("Google moves Gemini CLI users to Antigravity, so the gemini assistant now " +
+				"configures Antigravity: it writes .agents/mcp_config.json as well as .gemini/settings.json.");
+		});
+
+		it("keeps the other servers of an existing .agents/mcp_config.json", () => {
+			const mockFs = createMockFs();
+			const other = { command: "node", args: ["server.js"] };
+			(mockFs.readFile as jasmine.Spy).and.callFake((p: string) => {
+				if (p === ".agents/mcp_config.json") {
+					return JSON.stringify({ mcpServers: { other } });
+				}
+				throw new Error("ENOENT");
+			});
+			App.container.set(FS_TOKEN, mockFs);
+
+			configureMCP(["antigravity"]);
+
+			const [file, content] = (mockFs.writeFile as jasmine.Spy).calls.first().args;
+			expect(file).toBe(".agents/mcp_config.json");
+			expect(JSON.parse(content)).toEqual({
+				mcpServers: { other, [IGNITEUI_SERVER_KEY]: igniteuiServer, [IGNITEUI_THEMING_SERVER_KEY]: igniteuiThemingServer }
+			});
+		});
+
+		it("keeps the other settings of an existing .gemini/settings.json", () => {
+			const mockFs = createMockFs();
+			(mockFs.readFile as jasmine.Spy).and.callFake((p: string) => {
+				if (p === ".gemini/settings.json") {
+					return JSON.stringify({ theme: "dark" });
+				}
+				throw new Error("ENOENT");
+			});
+			App.container.set(FS_TOKEN, mockFs);
+
+			configureMCP(["antigravity"]);
+
+			expect((mockFs.writeFile as jasmine.Spy).calls.mostRecent().args[0]).toBe(".gemini/settings.json");
+			expect(writtenConfig(mockFs)).toEqual({
+				theme: "dark",
+				mcpServers: { [IGNITEUI_SERVER_KEY]: igniteuiServer, [IGNITEUI_THEMING_SERVER_KEY]: igniteuiThemingServer }
+			});
+		});
+
+		it("writes each file once when antigravity and gemini are passed", () => {
+			const mockFs = createMockFs();
+			App.container.set(FS_TOKEN, mockFs);
+
+			expect(configureMCP(["antigravity", "gemini"])).toEqual(["antigravity"]);
+
+			expect((mockFs.writeFile as jasmine.Spy).calls.allArgs().map(args => args[0]))
+				.toEqual([".agents/mcp_config.json", ".gemini/settings.json"]);
+		});
+
+		it("still writes .agents/mcp_config.json when .gemini/settings.json is invalid, and warns about it", () => {
+			spyOn(Util, "warn");
+			const mockFs = createMockFs();
+			(mockFs.readFile as jasmine.Spy).and.callFake((p: string) => {
+				if (p === ".gemini/settings.json") {
+					return "{ \"mcpServers\": {";
+				}
+				throw new Error("ENOENT");
+			});
+			App.container.set(FS_TOKEN, mockFs);
+
+			expect(configureMCP(["antigravity"])).toEqual(["antigravity"]);
+
+			expect(Util.warn).toHaveBeenCalledWith(jasmine.stringContaining(".gemini/settings.json"), "yellow");
+			expect(mockFs.writeFile).toHaveBeenCalledOnceWith(".agents/mcp_config.json", jasmine.any(String));
+		});
+
+		for (const assistant of ["antigravity", "gemini"] as const) {
+			it(`addMcpServers writes both files for ${assistant}`, () => {
+				const mockFs = createMockFs();
+				App.container.set(FS_TOKEN, mockFs);
+
+				expect(addMcpServers(assistant)).toBe(true);
+
+				expect((mockFs.writeFile as jasmine.Spy).calls.allArgs().map(args => args[0]))
+					.toEqual([".agents/mcp_config.json", ".gemini/settings.json"]);
+			});
+		}
+
+		it("addMcpServers writes .agents/mcp_config.json before throwing for an invalid .gemini/settings.json", () => {
+			const mockFs = createMockFs();
+			(mockFs.readFile as jasmine.Spy).and.callFake((p: string) => {
+				if (p === ".gemini/settings.json") {
+					return "[]";
+				}
+				throw new Error("ENOENT");
+			});
+			App.container.set(FS_TOKEN, mockFs);
+
+			expect(() => addMcpServers("antigravity")).toThrowError(InvalidMcpConfigError, /\.gemini\/settings\.json/);
+			expect(mockFs.writeFile).toHaveBeenCalledOnceWith(".agents/mcp_config.json", jasmine.any(String));
+		});
+
 		it("writes .mcp.json for the vscode alias that callers built against earlier versions pass", () => {
 			const mockFs = createMockFs();
 			App.container.set(FS_TOKEN, mockFs);
@@ -1551,7 +1670,7 @@ describe("Unit - ai-config command", () => {
 			expect(GoogleAnalytics.post).toHaveBeenCalledWith(jasmine.objectContaining({ ea: "agent: none; assistant: generic", cd1: "angular" }));
 		});
 
-		it("offers one agent for each skills folder and Gemini, and leaves out the agent aliases", async () => {
+		it("offers one agent for each skills folder and Antigravity, and leaves out the other agent values", async () => {
 			App.container.set(FS_TOKEN, createMockFs());
 			spyOn(Util, "canPrompt").and.returnValue(true);
 			const prompt = spyOn(InquirerWrapper, "exclusiveCheckbox").and.returnValue(Promise.resolve(["none"]));
@@ -1559,10 +1678,10 @@ describe("Unit - ai-config command", () => {
 			await aiConfig.default.handler({ _: ["ai-config"], $0: "ig", framework: "angular" });
 
 			const values = prompt.calls.first().args[0].choices.map((choice: any) => choice.value);
-			expect(values).toEqual(["none", "generic", "claude", "copilot", "gemini"]);
+			expect(values).toEqual(["none", "generic", "claude", "copilot", "antigravity"]);
 		});
 
-		it("leaves out the vscode alias from the assistant prompt", async () => {
+		it("offers Antigravity in place of Gemini, and leaves out the gemini and vscode aliases from the assistant prompt", async () => {
 			App.container.set(FS_TOKEN, createMockFs());
 			spyOn(Util, "canPrompt").and.returnValue(true);
 			const prompt = spyOn(InquirerWrapper, "exclusiveCheckbox").and.returnValue(Promise.resolve(["none"]));
@@ -1570,7 +1689,7 @@ describe("Unit - ai-config command", () => {
 			await aiConfig.default.handler({ _: ["ai-config"], $0: "ig", framework: "angular" });
 
 			const values = prompt.calls.mostRecent().args[0].choices.map((choice: any) => choice.value);
-			expect(values).toEqual(["none", "generic", "cursor", "gemini", "junie"]);
+			expect(values).toEqual(["none", "generic", "cursor", "antigravity", "junie"]);
 		});
 
 		it("does not mention vscode when none is passed with it", async () => {
@@ -1586,32 +1705,85 @@ describe("Unit - ai-config command", () => {
 			expect(Util.log).not.toHaveBeenCalledWith(jasmine.stringContaining("vscode"));
 		});
 
+		/** A file system that keeps what is written, so the notes see the files the run wrote */
+		function memoryFs(files: Record<string, object | string>): Map<string, string> {
+			const contents = new Map(Object.entries(files)
+				.map(([file, content]) => [file, typeof content === "string" ? content : JSON.stringify(content)]));
+			const mockFs = createMockFs();
+			(mockFs.fileExists as jasmine.Spy).and.callFake((p: string) => contents.has(p));
+			(mockFs.readFile as jasmine.Spy).and.callFake((p: string) => {
+				if (!contents.has(p)) {
+					throw new Error("ENOENT");
+				}
+				return contents.get(p);
+			});
+			(mockFs.writeFile as jasmine.Spy).and.callFake((p: string, content: string) => contents.set(p, content));
+			App.container.set(FS_TOKEN, mockFs);
+			spyOn(Util, "canPrompt").and.returnValue(false);
+			return contents;
+		}
+
+		async function run(assistants: string[]): Promise<void> {
+			await aiConfig.default.handler({ _: ["ai-config"], $0: "ig", agents: ["none"], assistants, framework: "angular" });
+		}
+
+		describe("with a .gemini/settings.json", () => {
+			const geminiDetail = ".gemini/settings.json lists Ignite UI MCP servers, but Antigravity reads them from .agents/mcp_config.json, ";
+			const allServers = { [IGNITEUI_SERVER_KEY]: igniteuiServer, [IGNITEUI_THEMING_SERVER_KEY]: igniteuiThemingServer };
+
+			it("suggests --assistants antigravity when .agents/mcp_config.json doesn't exist", async () => {
+				memoryFs({ ".gemini/settings.json": { mcpServers: allServers } });
+
+				await run(["generic"]);
+
+				expect(Util.log).toHaveBeenCalledWith(geminiDetail + "which doesn't exist. Run: ig ai-config --assistants antigravity.");
+			});
+
+			it("names the servers .agents/mcp_config.json lacks", async () => {
+				memoryFs({
+					".gemini/settings.json": { mcpServers: allServers },
+					".agents/mcp_config.json": { mcpServers: { [IGNITEUI_SERVER_KEY]: igniteuiServer } }
+				});
+
+				await run(["generic"]);
+
+				expect(Util.log).toHaveBeenCalledWith(geminiDetail + "which lacks igniteui-theming. Run: ig ai-config --assistants antigravity.");
+			});
+
+			it("asks to fix the JSON of .agents/mcp_config.json before adding the servers to it", async () => {
+				memoryFs({ ".gemini/settings.json": { mcpServers: allServers }, ".agents/mcp_config.json": `{ "mcpServers": {` });
+
+				await run(["antigravity"]);
+
+				expect(Util.warn).toHaveBeenCalledWith(jasmine.stringContaining(".agents/mcp_config.json"), "yellow");
+				expect(Util.log).toHaveBeenCalledWith(geminiDetail +
+					"which is not a valid MCP configuration. Fix .agents/mcp_config.json, then run: ig ai-config --assistants antigravity.");
+			});
+
+			it("says nothing once --assistants antigravity adds the servers to .agents/mcp_config.json, and keeps the other settings of .gemini/settings.json", async () => {
+				const settings = { theme: "dark", mcpServers: allServers };
+				const files = memoryFs({ ".gemini/settings.json": settings });
+
+				await run(["antigravity"]);
+
+				expect(JSON.parse(files.get(".agents/mcp_config.json")!)).toEqual({ mcpServers: allServers });
+				expect(files.get(".gemini/settings.json")).toBe(JSON.stringify(settings));
+				expect(Util.log).not.toHaveBeenCalledWith(jasmine.stringContaining(".gemini/settings.json lists"));
+			});
+
+			it("says nothing when it lists no Ignite UI server", async () => {
+				memoryFs({ ".gemini/settings.json": { theme: "dark" } });
+
+				await run(["generic"]);
+
+				expect(Util.log).not.toHaveBeenCalledWith(jasmine.stringContaining(".gemini/settings.json lists"));
+			});
+		});
+
 		describe("with a .vscode/mcp.json", () => {
 			const legacyDetail = ".vscode/mcp.json lists Ignite UI MCP servers, but VS Code reads it only in its deprecated Local harness. ";
 			const removeNote = legacyDetail + "Remove the Ignite UI servers from .vscode/mcp.json: .mcp.json lists them too.";
 			const addNote = legacyDetail + "Run: ig ai-config --assistants generic.";
-
-			/** A file system that keeps what is written, so the note sees the .mcp.json the run wrote */
-			function memoryFs(files: Record<string, object | string>): Map<string, string> {
-				const contents = new Map(Object.entries(files)
-					.map(([file, content]) => [file, typeof content === "string" ? content : JSON.stringify(content)]));
-				const mockFs = createMockFs();
-				(mockFs.fileExists as jasmine.Spy).and.callFake((p: string) => contents.has(p));
-				(mockFs.readFile as jasmine.Spy).and.callFake((p: string) => {
-					if (!contents.has(p)) {
-						throw new Error("ENOENT");
-					}
-					return contents.get(p);
-				});
-				(mockFs.writeFile as jasmine.Spy).and.callFake((p: string, content: string) => contents.set(p, content));
-				App.container.set(FS_TOKEN, mockFs);
-				spyOn(Util, "canPrompt").and.returnValue(false);
-				return contents;
-			}
-
-			async function run(assistants: string[]): Promise<void> {
-				await aiConfig.default.handler({ _: ["ai-config"], $0: "ig", agents: ["none"], assistants, framework: "angular" });
-			}
 
 			it("says the Ignite UI servers can be removed from it after writing .mcp.json, and leaves it as it is", async () => {
 				const legacy = { servers: { [IGNITEUI_SERVER_KEY]: igniteuiCliServer } };

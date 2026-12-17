@@ -1,5 +1,5 @@
 import {
-	AI_AGENT_PROMPT_CHOICES, AI_ASSISTANT_CHOICES, AI_ASSISTANT_MCP_CONFIGS, AIAgentTarget, AiCodingAssistant, App, Config,
+	AI_AGENT_PROMPT_CHOICES, AI_ASSISTANT_CHOICES, AIAgentTarget, AiCodingAssistant, App, Config, getAssistantMcpConfigs,
 	getInstructionFilePath, GoogleAnalytics, inquirerWrapperTesting, PackageManager, ProjectConfig, Util
 } from "@igniteui/cli-core";
 import * as fs from "fs";
@@ -124,12 +124,13 @@ describe("Wizard (ig new, interactive)", () => {
 			expect(fs.existsSync(path.join(projectDir, file))).withContext(`instructions for ${agent}: ${file}`).toBeTrue();
 		}
 		for (const assistant of AI_ASSISTANT_CHOICES) {
-			const file = AI_ASSISTANT_MCP_CONFIGS[assistant].mcpFilePath;
-			const isAgentFile = agents.some(a => getInstructionFilePath(a) === file);
-			if (!isAgentFile) {
-				expect(fs.existsSync(path.join(projectDir, file)))
-					.withContext(`MCP config for ${assistant}: ${file}`)
-					.toBe(assistants.includes(assistant));
+			for (const { mcpFilePath: file } of getAssistantMcpConfigs(assistant)) {
+				const isAgentFile = agents.some(a => getInstructionFilePath(a) === file);
+				if (!isAgentFile) {
+					expect(fs.existsSync(path.join(projectDir, file)))
+						.withContext(`MCP config for ${assistant}: ${file}`)
+						.toBe(assistants.includes(assistant));
+				}
 			}
 		}
 	}
