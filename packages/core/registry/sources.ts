@@ -1,7 +1,7 @@
 import { Util } from "../util/Util";
 import { registryGet, registryGetJson as getJson } from "./http";
 import {
-	FetchLike, RegistryCredentials, RegistryError, RegistryIndex, RegistryItem, RegistryItemFile, RegistryProjectItem, RegistrySource,
+	FetchLike, parseRegistryJson, RegistryCredentials, RegistryError, RegistryIndex, RegistryItem, RegistryItemFile, RegistryProjectItem, RegistrySource,
 	UNPRINTABLE
 } from "./types";
 import {
@@ -23,9 +23,9 @@ const FILES_FOLDER = "files";
 
 const URL_USER_INFO = /^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i;
 
-/** A registry address for the terminal, without the user name and password a URL can carry */
+/** A registry address for the terminal, without the user name, the password and the query string a URL can carry */
 export function maskRegistryUrl(url: string): string {
-	return url.replace(URL_USER_INFO, "$1***@");
+	return url.replace(URL_USER_INFO, "$1***@").replace(/([?#]).*$/, "$1***");
 }
 
 /** One JSON document per item at a URL with a `{name}` placeholder; `registry` in its place gives the index */
@@ -43,7 +43,7 @@ export class HttpRegistrySource implements RegistrySource {
 	}
 
 	public get location(): string {
-		return this.urlTemplate.replace(UNPRINTABLE, " ");
+		return maskRegistryUrl(this.urlTemplate).replace(UNPRINTABLE, " ");
 	}
 
 	public async getIndex(): Promise<RegistryIndex> {
@@ -223,7 +223,7 @@ export class GitHubRegistrySource implements RegistrySource {
 
 	private parse(text: string, filePath: string): unknown {
 		try {
-			return JSON.parse(text);
+			return parseRegistryJson(text);
 		} catch {
 			throw new RegistryError("invalid_payload", `${filePath} of ${this.location} is not JSON.`);
 		}

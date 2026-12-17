@@ -3,6 +3,11 @@ import { TemplateDependency } from "../types/TemplateDependency";
 /** Control characters, and the ones that reorder or hide text in a terminal */
 export const UNPRINTABLE = /[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
 
+/** Reads JSON as npm does: a byte order mark at the start of a file is not part of it */
+export function parseRegistryJson(text: string): any {
+	return JSON.parse(text.replace(/^\uFEFF/, ""));
+}
+
 /** Failure of a registry operation; `code` is stable, `message` is for people */
 export class RegistryError extends Error {
 	/** HTTP status of the answer the error comes from */
@@ -26,6 +31,7 @@ export type RegistryErrorCode =
 	| "too_large"
 	| "unsupported_item"
 	| "invalid_name"
+	| "cache_failed"
 	| "framework_mismatch";
 
 /** An entry of a registry's `registry.json` */

@@ -2,6 +2,7 @@ import {
 	App, BaseTemplateManager, Config, Framework, getConfiguredRegistries, GoogleAnalytics, ProjectConfig, ProjectLibrary, RegistryError, resolveRegistry,
 	TEMPLATE_MANAGER, Util
 } from "@igniteui/cli-core";
+import { asNamespace } from "./registry";
 import { CommandType, PositionalArgs } from "./types";
 import { ArgumentsCamelCase } from "yargs";
 
@@ -51,7 +52,7 @@ const command: CommandType = {
 			if (argv.type && !argv.framework) {
 				return Util.error("'--type' requires '--framework'", "red");
 			}
-			return listRegistry(argv.registry, argv.framework, argv.type, !inProject);
+			return listRegistry(asNamespace(argv.registry), argv.framework, argv.type, !inProject);
 		}
 
 		if (!inProject && !argv.framework) {

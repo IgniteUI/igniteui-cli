@@ -1,5 +1,5 @@
 import * as http from "http";
-import { FetchLike, RegistryCredentials, RegistryError, RegistryErrorCode } from "./types";
+import { FetchLike, parseRegistryJson, RegistryCredentials, RegistryError, RegistryErrorCode } from "./types";
 import { REGISTRY_LIMITS } from "./validate";
 
 const MAX_REDIRECTS = 5;
@@ -213,7 +213,7 @@ async function get(target: string, options: RegistryRequestOptions): Promise<Buf
 export async function registryGetJson(target: string, options: RegistryRequestOptions = {}): Promise<unknown> {
 	const body = await registryGet(target, options);
 	try {
-		return JSON.parse(body.toString("utf8"));
+		return parseRegistryJson(body.toString("utf8"));
 	} catch {
 		throw new RegistryError("invalid_payload", `${httpsUrl(target).host} did not answer with JSON for ${httpsUrl(target).pathname}`);
 	}

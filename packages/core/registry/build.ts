@@ -3,7 +3,7 @@ import * as path from "path";
 import { Util } from "../util/Util";
 import { REGISTRY_ADD_FRAMEWORKS } from "./add";
 import { REGISTRY_TEMPLATE_FIELDS, REGISTRY_TEMPLATE_FILE } from "./cache";
-import { RegistryError, RegistryIndexItem, RegistryItem, RegistryItemFile, RegistryProjectItem, RegistrySource } from "./types";
+import { parseRegistryJson, RegistryError, RegistryIndexItem, RegistryItem, RegistryItemFile, RegistryProjectItem, RegistrySource } from "./types";
 import {
 	isProjectFilePath, isRegistryFilePath, isSafeRelativePath, isUtf8Text, parseRegistryId, PROJECT_FILE_PATH_HINT,
 	REGISTRY_FILE_PATH_HINT, REGISTRY_INDEX_NAME, REGISTRY_LIMITS, registryItemProblem, validateItem, validateProject
@@ -76,7 +76,7 @@ function readTemplateFolder(dir: string): RegistryItem | RegistryProjectItem {
 	const fail = (message: string): never => { throw new RegistryError("invalid_payload", message); };
 	let meta: { [key: string]: unknown };
 	try {
-		meta = JSON.parse(fs.readFileSync(path.join(dir, REGISTRY_TEMPLATE_FILE), "utf8"));
+		meta = parseRegistryJson(fs.readFileSync(path.join(dir, REGISTRY_TEMPLATE_FILE), "utf8"));
 	} catch {
 		return fail(`${REGISTRY_TEMPLATE_FILE} is not JSON.`);
 	}

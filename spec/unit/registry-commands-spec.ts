@@ -303,6 +303,17 @@ describe("Unit - Registry commands", () => {
 			expect(readConfig().project.registryItems).toBeUndefined();
 		});
 
+		it("reports a cache folder it cannot write without sending the template's name anywhere", async () => {
+			fs.writeFileSync(path.join(root, "home", ".igniteui-cli"), "not a folder");
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", skipRoute: true, yes: true }));
+
+			expect(process.exitCode).toBe(1);
+			expect(errors.pop()).toContain("@acme/orders-grid could not be kept in the cache folder");
+			expect(Util.error).not.toHaveBeenCalled();
+			expect(JSON.stringify(analytics.calls.allArgs())).not.toContain("orders");
+			expect(fs.existsSync(path.join(project, "src"))).toBeFalse();
+		});
+
 		it("writes a description as it is, without reading replacement patterns in it", async () => {
 			const description = "costs $' and $` and $& and $$";
 			routes["https://templates.example/r/orders-grid.json"] = item({
@@ -607,14 +618,44 @@ describe("Unit - Registry commands", () => {
 		});
 
 		it("refuses a bad namespace or address and leaves the config as it is", () => {
-			subcommand("add")(args({ namespace: "acme", url: REGISTRY_URL }));
+			subcommand("add")(args({ namespace: "Acme!", url: REGISTRY_URL }));
 			subcommand("add")(args({ namespace: "@x", url: "http://templates.example/{name}.json" }));
 			subcommand("add")(args({ namespace: "@x", url: "https://templates.example/item.json" }));
+			expect(errors[2]).toContain("If the shell took {name} out, put the address in quotes");
 			subcommand("remove")(args({ namespace: "@missing" }));
 
 			expect(errors.length).toBe(4);
 			expect(process.exitCode).toBe(1);
 			expect(readConfig().registries).toEqual({ "@acme": REGISTRY_URL });
+		});
+
+		it("takes a namespace without @, which PowerShell leaves out of a command", async () => {
+			subcommand("add")(args({ namespace: "team", url: REGISTRY_URL }));
+			expect(readConfig().registries["@team"]).toBe(REGISTRY_URL);
+
+			routes["https://templates.example/r/registry.json"] =
+				{ items: [{ id: "orders-grid", description: "A grid of orders", framework: "react", projectType: "igr-ts" }] };
+			await listCmd.handler(args({ registry: "team" }));
+			expect(logs.join("\n")).toContain("@team/orders-grid");
+			await subcommand("validate")(args({ source: "team" }));
+			expect(logs.join("\n")).toContain("1 template is valid.");
+
+			subcommand("remove")(args({ namespace: "team" }));
+			expect(errors).toEqual([]);
+			expect(readConfig().registries).toEqual({ "@acme": REGISTRY_URL });
+		});
+
+		it("saves an address with a query string in the global config only and does not print the query", () => {
+			const url = "https://templates.example/r/{name}.json?sig=s3cret";
+			subcommand("add")(args({ namespace: "@signed", url }));
+			expect(errors.pop()).toContain("saved in the global configuration only");
+			expect(readConfig().registries).toEqual({ "@acme": REGISTRY_URL });
+
+			subcommand("add")(args({ namespace: "@signed", url, global: true }));
+			subcommand("list")(args({}));
+			expect(JSON.parse(fs.readFileSync(path.join(root, "home", "ignite-ui-cli.json"), "utf8")).registries["@signed"]).toBe(url);
+			expect(logs.join("\n")).toContain("https://templates.example/r/{name}.json?***");
+			expect(logs.join("\n")).not.toContain("s3cret");
 		});
 
 		it("refuses an address with a user name or a password and never prints them", () => {

@@ -4,7 +4,7 @@ import { Util } from "../util/Util";
 import { ProjectConfig } from "../util/ProjectConfig";
 import { getConfiguredRegistries, resolveRegistry } from "./config";
 import { RegistryConfigEntry } from "./sources";
-import { FetchLike, RegistryError, RegistryProjectItem, UNPRINTABLE } from "./types";
+import { FetchLike, parseRegistryJson, RegistryError, RegistryProjectItem, UNPRINTABLE } from "./types";
 import { isProjectFilePath, isUtf8Text, parseRegistryId } from "./validate";
 
 const PACKAGE_FILE = "package.json";
@@ -115,7 +115,7 @@ function foreignOverrides(overrides: unknown, name = "overrides"): { name: strin
 function readLockFile(plan: RegistryNewPlan, file: RegistryNewFile): void {
 	let lock: { packages?: unknown, dependencies?: unknown };
 	try {
-		lock = JSON.parse(file.content.toString("utf8")) ?? {};
+		lock = parseRegistryJson(file.content.toString("utf8")) ?? {};
 	} catch {
 		plan.warnings.push(`${file.target} is not JSON, so where its packages come from could not be read.`);
 		return;
@@ -156,7 +156,7 @@ function readPackageFiles(plan: RegistryNewPlan): void {
 	for (const file of named(PACKAGE_FILE)) {
 		let manifest: { [key: string]: unknown };
 		try {
-			manifest = JSON.parse(file.content.toString("utf8"));
+			manifest = parseRegistryJson(file.content.toString("utf8"));
 			if (!manifest || typeof manifest !== "object") {
 				throw new Error();
 			}

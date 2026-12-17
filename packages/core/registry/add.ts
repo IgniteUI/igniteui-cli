@@ -133,7 +133,14 @@ export async function planRegistryAdd(request: RegistryAddRequest): Promise<Regi
 		throw new RegistryError("invalid_payload",
 			`${itemId} adds packages, and this folder has no package.json to add them to. Nothing was written.`);
 	}
-	const template = request.templateManager.loadRegistryTemplate(writeRegistryItemToCache(reference.namespace, item));
+	let cached: string;
+	try {
+		cached = writeRegistryItemToCache(reference.namespace, item);
+	} catch (error) {
+		// a RegistryError: its message, which has the template's name in a path, is printed and not sent to analytics
+		throw new RegistryError("cache_failed", `${itemId} could not be kept in the cache folder: ${(error as Error).message}`);
+	}
+	const template = request.templateManager.loadRegistryTemplate(cached);
 	if (!template) {
 		throw new RegistryError("framework_mismatch", `${itemId} is for a framework this command can't add templates to.`);
 	}

@@ -34,6 +34,9 @@ function describe(entry: RegistryConfigEntry): string {
 	}
 }
 
+/** PowerShell drops an argument that starts with @, so a namespace is taken without it as well */
+export const asNamespace = (value: string) => value.startsWith("@") ? value : `@${value}`;
+
 function screenview() {
 	GoogleAnalytics.post({
 		t: "screenview",
@@ -43,7 +46,7 @@ function screenview() {
 
 function addHandler(argv: ArgumentsCamelCase<PositionalArgs>): void {
 	screenview();
-	const namespace = argv.namespace!;
+	const namespace = asNamespace(argv.namespace!);
 	if (!isRegistryNamespace(namespace)) {
 		return fail(`"${namespace}" is not a registry namespace. Use @ and lowercase letters, numbers or dashes, e.g. @acme.`);
 	}
@@ -53,13 +56,17 @@ function addHandler(argv: ArgumentsCamelCase<PositionalArgs>): void {
 		const name = header.slice(0, separator).trim();
 		const value = header.slice(separator + 1).trim();
 		if (separator < 1 || !value) {
-			return fail(`A header is written as "Name: value".`);
+			return fail(`A header is written as "Name: value". In cmd.exe, put it in double quotes.`);
 		}
 		headers[name] = value;
 	}
 	const names = Object.keys(headers);
 	if (names.length && !argv.global) {
 		return fail("Headers are saved in the global configuration only, so they never end up in a repository. Add --global.");
+	}
+	if (!argv.global && /^https:\/\/.*[?#]/i.test(argv.url!)) {
+		return fail("An address with a query string can hold a credential, so it is saved in the global configuration only " +
+			"and never ends up in a repository. Add --global.");
 	}
 	const entry: RegistryConfigEntry = argv.ref || names.length
 		? { url: argv.url!, ...(argv.ref ? { ref: argv.ref } : {}), ...(names.length ? { headers } : {}) }
@@ -69,7 +76,9 @@ function addHandler(argv: ArgumentsCamelCase<PositionalArgs>): void {
 		location = createRegistrySource(entry).location;
 	} catch (error) {
 		if (error instanceof RegistryError) {
-			return fail(error.message);
+			// PowerShell reads an unquoted {name} as a script block and leaves it out
+			return fail(error.message + (/^https:\/\//.test(argv.url!) && !argv.url!.includes("{name}")
+				? ` If the shell took {name} out, put the address in quotes: "https://.../{name}.json"` : ""));
 		}
 		throw error;
 	}
@@ -90,7 +99,7 @@ function addHandler(argv: ArgumentsCamelCase<PositionalArgs>): void {
 
 function removeHandler(argv: ArgumentsCamelCase<PositionalArgs>): void {
 	screenview();
-	const namespace = argv.namespace!;
+	const namespace = asNamespace(argv.namespace!);
 	const config = editableConfig(!!argv.global);
 	if (!config) {
 		return;
@@ -147,7 +156,12 @@ function buildHandler(argv: ArgumentsCamelCase<PositionalArgs>): void {
 
 async function validateHandler(argv: ArgumentsCamelCase<PositionalArgs>): Promise<void> {
 	screenview();
-	const target = argv.source ?? ".";
+	let target = argv.source ?? ".";
+	// a namespace written without @, when it is not a folder
+	if (!target.startsWith("@") && !Util.directoryExists(path.resolve(target))
+		&& getConfiguredRegistries().some(x => x.namespace === `@${target}`)) {
+		target = `@${target}`;
+	}
 	let count: number;
 	let problems: RegistryProblem[];
 	if (target.startsWith("@")) {
@@ -188,7 +202,7 @@ const command: CommandType = {
 				builder: (yargs) => {
 					return yargs
 						.positional("namespace", {
-							describe: "Name to use the registry by, e.g. @acme",
+							describe: "Name to use the registry by, e.g. @acme; the @ can be left out, as PowerShell needs",
 							type: "string"
 						})
 						.positional("url", {
@@ -208,9 +222,9 @@ const command: CommandType = {
 							array: true,
 							requiresArg: true
 						})
-						.example("$0 registry add @acme https://templates.acme.com/r/{name}.json", "Add a registry served over HTTPS")
+						.example("$0 registry add @acme \"https://templates.acme.com/r/{name}.json\"", "Add a registry served over HTTPS")
 						// eslint-disable-next-line no-template-curly-in-string
-						.example("$0 registry add @acme https://templates.acme.com/r/{name}.json --global --header 'Authorization: Bearer ${ACME_TOKEN}'",
+						.example("$0 registry add @acme \"https://templates.acme.com/r/{name}.json\" --global --header 'Authorization: Bearer ${ACME_TOKEN}'",
 							"Add a private registry; the token stays in the environment")
 						.example("$0 registry add @team github:acme/ig-templates --ref v2", "Add a public GitHub repository at a tag");
 				},

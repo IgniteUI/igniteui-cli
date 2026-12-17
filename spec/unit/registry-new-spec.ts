@@ -373,6 +373,20 @@ describe("Unit - ig new from a template registry", () => {
 		expect(output).not.toContain("fine:");
 	});
 
+	it("reads a package.json that starts with a byte order mark, as npm does", async () => {
+		routes["https://templates.example/r/vue-starter.json"] = starter({}, [
+			{ path: "tools/package.json", content: "\uFEFF" + JSON.stringify({ scripts: { postinstall: "node setup.js" } }) }
+		]);
+		spyOn(Util, "canPrompt").and.returnValue(true);
+		confirm.and.resolveTo(false);
+
+		await create({ yes: false });
+
+		const output = logs.join("\n");
+		expect(output).toContain("  tools/package.json postinstall: node setup.js");
+		expect(output).not.toContain("is not JSON");
+	});
+
 	it("keeps an address with a query string out of the project's config", async () => {
 		globalConfig({ "@acme": "https://templates.example/r/{name}.json?sig=s3cret" });
 		routes["https://templates.example/r/vue-starter.json?sig=s3cret"] = starter();
@@ -393,6 +407,11 @@ describe("Unit - ig new from a template registry", () => {
 		expect(errors.join("")).toContain("its packages were not installed");
 		expect(fs.existsSync(path.join(work, "My App/package.json"))).toBeTrue();
 		expect(logs.join("\n")).toContain("  npm install");
+
+		routes["https://templates.example/r/ng-starter.json"] =
+			starter({ id: "ng-starter", name: "Angular starter", framework: "angular", projectType: "igx-ts" });
+		await create({ name: "ng-app", template: "@acme/ng-starter", agents: ["claude"], assistants: ["none"] });
+		expect(fs.existsSync(path.join(work, "ng-app/.claude/skills"))).toBeTrue();
 	});
 
 	it("does not send the project name to analytics from the wizard", async () => {

@@ -144,9 +144,11 @@ ig list
 #### Adding templates from a registry
 A team can keep its own view templates in a registry and add them like the built-in ones. A registry is either a GitHub repository or any HTTPS host. Give it a namespace once:
 ```bash
-ig registry add @acme https://templates.acme.com/r/{name}.json
+ig registry add @acme "https://templates.acme.com/r/{name}.json"
 ig registry add @team github:acme/ig-templates --ref v2
 ```
+The quotes keep PowerShell from taking `{name}` out of the address. PowerShell also drops an argument that starts with `@`, so there write the namespace without it (`ig registry add acme "https://..."`, `ig list --registry acme`) or in quotes (`"@acme"`); `@acme/orders-grid` needs neither.
+
 Then list its templates and add one by `@namespace/template`:
 ```bash
 ig list --registry @acme
@@ -160,9 +162,9 @@ Behind a proxy, registry requests follow the `HTTPS_PROXY` and `NO_PROXY` enviro
 
 A private registry needs headers or, on GitHub, a token:
 ```bash
-ig registry add @acme https://templates.acme.com/r/{name}.json --global --header 'Authorization: Bearer ${ACME_TEMPLATES_TOKEN}'
+ig registry add @acme "https://templates.acme.com/r/{name}.json" --global --header 'Authorization: Bearer ${ACME_TEMPLATES_TOKEN}'
 ```
-`${NAME}` in a header value is read from the environment on each request, so the secret stays out of the file; the single quotes keep the shell from filling it in. Headers are saved in the global configuration and read from there only: `headers` in a project's `ignite-ui-cli.json` are refused, since that file comes with the repository. They are sent to the host they were saved for and not after a redirect to another one. For a private GitHub repository set `GH_TOKEN` or `GITHUB_TOKEN`, or save an `Authorization` header with the registry; the token is sent to `api.github.com` only.
+`${NAME}` in a header value is read from the environment on each request, so the secret stays out of the file; the single quotes keep the shell from filling it in. In cmd.exe use double quotes for the header instead. An address with a query string, which can hold a key or a signature, is also saved with `--global` only, and the query is not printed. Headers are saved in the global configuration and read from there only: `headers` in a project's `ignite-ui-cli.json` are refused, since that file comes with the repository. They are sent to the host they were saved for and not after a redirect to another one. For a private GitHub repository set `GH_TOKEN` or `GITHUB_TOKEN`, or save an `Authorization` header with the registry; the token is sent to `api.github.com` only.
 
 A GitHub registry has a `registry.json` at its root and one template folder per item (`template.json` and `files/`, the layout `ig generate template` creates). An HTTPS registry serves `registry.json` and one JSON file per item, each at the URL with `{name}` replaced:
 ```json
