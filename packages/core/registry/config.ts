@@ -75,7 +75,8 @@ export function getConfiguredRegistries(only?: "global"): ConfiguredRegistry[] {
 	const result = new Map<string, ConfiguredRegistry>();
 	const scopes: ["global" | "local", { [namespace: string]: RegistryConfigEntry } | undefined][] = [
 		["global", globalRegistries()],
-		["local", only ? undefined : ProjectConfig.localConfig().registries]
+		// in the home folder the file of the current folder is the global one
+		["local", only || os.homedir() === process.cwd() ? undefined : ProjectConfig.localConfig().registries]
 	];
 	for (const [scope, registries] of scopes) {
 		if (registries && typeof registries === "object") {

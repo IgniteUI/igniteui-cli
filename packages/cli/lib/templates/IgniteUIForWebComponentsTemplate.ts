@@ -76,7 +76,8 @@ export class IgniteUIForWebComponentsTemplate implements Template {
 			routingModule.addRoute({
 					path: this.fileName(fullName),
 					identifierName: componentTag,
-					name: Util.nameFromPath(fullName)
+					name: Util.nameFromPath(fullName),
+					modulePath: `./${this.folderName(fullName)}/${this.fileName(fullName)}`
 				},
 				false // multiline
 			);

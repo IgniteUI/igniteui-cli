@@ -37,15 +37,17 @@ export abstract class BasePromptSession {
 			theme = this.config.project.theme;
 		} else {
 			Util.log(""); /* new line */
+			const registryChoice = this.registryProjectsChoice();
+			const nameMessage = "Enter a name for your project:";
+			// the name of a project from a registry is not sent to analytics, and whether it is one is not known yet
 			const projectName = await this.getUserInput({
 				type: "input",
 				name: "projectName",
-				message: "Enter a name for your project:",
+				message: nameMessage,
 				default: Util.getAvailableName(defaultProjName, true),
 				validate: this.nameIsValid
-			});
+			}, false, !registryChoice);
 
-			const registryChoice = this.registryProjectsChoice();
 			const frameRes: string = await this.getUserInput({
 				type: "select",
 				name: "framework",
@@ -57,6 +59,9 @@ export abstract class BasePromptSession {
 			if (registryChoice && frameRes === registryChoice) {
 				await this.createProjectFromRegistry(projectName);
 				return;
+			}
+			if (registryChoice) {
+				GoogleAnalytics.post({ t: "event", ec: "$ig wizard", el: nameMessage, ea: `projectName: ${projectName}` });
 			}
 
 			const framework = this.templateManager.getFrameworkByName(frameRes)!;
@@ -163,10 +168,12 @@ export abstract class BasePromptSession {
 	 * Gets the user input according to provided `options`.Returns directly if single choice is provided.
 	 * @param options to use for the user input
 	 * @param withBackChoice Add a "Back" option to choices list
+	 * @param track Send the answer to analytics
 	 */
 	protected async getUserInput(
 		options: Exclude<UserInputOptions, { type: "checkbox" }>,
 		withBackChoice: boolean = false,
+		track: boolean = true,
 	): Promise<string> {
 
 		if ("choices" in options) {
@@ -190,6 +197,9 @@ export abstract class BasePromptSession {
 			result = await InquirerWrapper.input(options);
 		}
 
+		if (!track) {
+			return result;
+		}
 		// post to GA everything but 'Back' user choice
 		if (!withBackChoice || result !== WIZARD_BACK_OPTION) {
 			GoogleAnalytics.post({

@@ -83,7 +83,7 @@ export async function createRegistryProject(options: RegistryProjectOptions): Pr
 	}
 	Util.log(Util.greenCheck() + " Project Created");
 
-	const install = await shouldInstall(plan, options);
+	let install = await shouldInstall(plan, options);
 	const builtIn = plan.framework !== REGISTRY_CUSTOM_FRAMEWORK;
 	process.chdir(name);
 	try {
@@ -91,11 +91,12 @@ export async function createRegistryProject(options: RegistryProjectOptions): Pr
 		const agents = builtIn
 			? (await configure(plan.framework, { agents: options.agents, assistants: options.assistants, skills: !install })).agents
 			: [];
-		if (install) {
-			await PackageManager.installPackages();
-			if (agents.length) {
-				configureSkills(agents, plan.framework);
-			}
+		if (install && !await PackageManager.installPackages()) {
+			install = false;
+			fail("The project was created, but its packages were not installed. Run npm install in its folder.");
+		}
+		if (install && agents.length) {
+			configureSkills(agents, plan.framework);
 		}
 	} finally {
 		process.chdir("..");

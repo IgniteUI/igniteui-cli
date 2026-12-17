@@ -264,6 +264,45 @@ describe("Unit - Registry commands", () => {
 			expect(fs.existsSync(path.join(project, "src/app/reports/open-orders/open-orders.tsx"))).toBeTrue();
 		});
 
+		it("registers a view of a folder by its own path and name", async () => {
+			fs.mkdirSync(path.join(project, "src/app"), { recursive: true });
+			fs.writeFileSync(path.join(project, "src/app/app-routes.tsx"), "export const routes = [\n];\n");
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "reports/Open Orders", yes: true }));
+
+			expect(errors).toEqual([]);
+			const registered = fs.readFileSync(path.join(project, "src/app/app-routes.tsx"), "utf8");
+			expect(registered).toContain("import OpenOrders from './reports/open-orders/open-orders';");
+			expect(registered).toContain("element: <OpenOrders />");
+			expect(registered).toContain("path: 'open-orders'");
+			expect(registered).not.toContain("Reports/");
+		});
+
+		it("writes nothing when a file it would rewrite is a link out of the project", async () => {
+			const outside = path.join(root, "outside");
+			fs.mkdirSync(outside);
+			fs.writeFileSync(path.join(outside, "app-routes.tsx"), "export const routes = [\n];\n");
+			fs.mkdirSync(path.join(project, "src"));
+			fs.symlinkSync(outside, path.join(project, "src/app"), "junction");
+			routes["https://templates.example/r/orders-grid.json"] =
+				item({ files: [{ path: "src/views/__path__/__filePrefix__.tsx", content: "export default 1;\n" }] });
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", yes: true }));
+
+			expect(process.exitCode).toBe(1);
+			expect(errors.pop()).toContain("src/app/app-routes.tsx is a link to a file outside the project");
+			expect(fs.readFileSync(path.join(outside, "app-routes.tsx"), "utf8")).toBe("export const routes = [\n];\n");
+			expect(fs.existsSync(path.join(project, "src/views"))).toBeFalse();
+		});
+
+		it("writes nothing for a template with packages when the project has no package.json", async () => {
+			fs.rmSync(path.join(project, "package.json"));
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", skipRoute: true, yes: true }));
+
+			expect(process.exitCode).toBe(1);
+			expect(errors.pop()).toContain("no package.json to add them to");
+			expect(fs.existsSync(path.join(project, "src"))).toBeFalse();
+			expect(readConfig().project.registryItems).toBeUndefined();
+		});
+
 		it("writes a description as it is, without reading replacement patterns in it", async () => {
 			const description = "costs $' and $` and $& and $$";
 			routes["https://templates.example/r/orders-grid.json"] = item({
@@ -651,6 +690,26 @@ describe("Unit - Registry commands", () => {
 			expect(JSON.parse(fs.readFileSync(path.join(root, "home", "ignite-ui-cli.json"), "utf8")).registries)
 				.toEqual({ "@shared": REGISTRY_URL });
 			expect(readConfig().registries).toEqual({ "@acme": REGISTRY_URL });
+		});
+
+		it("reads the file of the home folder as the global configuration only", () => {
+			fs.writeFileSync(path.join(root, "home", "ignite-ui-cli.json"),
+				JSON.stringify({ registries: { "@shared": { url: REGISTRY_URL, headers: { Authorization: "Bearer x" } } } }));
+			process.chdir(path.join(root, "home"));
+
+			expect(getConfiguredRegistries().map(x => x.scope)).toEqual(["global"]);
+			expect(() => resolveRegistry("@shared")).not.toThrow();
+		});
+
+		it("keeps a global config with headers readable by its owner only", () => {
+			if (process.platform === "win32") {
+				return pending("file modes are not kept on Windows");
+			}
+			const file = path.join(root, "home", "ignite-ui-cli.json");
+			fs.writeFileSync(file, "{}", { mode: 0o644 });
+			subcommand("add")(args({ namespace: "@shared", url: REGISTRY_URL, global: true, header: "Authorization: Bearer x" }));
+
+			expect(fs.statSync(file).mode & 0o777).toBe(0o600);
 		});
 	});
 

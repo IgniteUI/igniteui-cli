@@ -39,7 +39,7 @@ export class ReactTypeScriptFileUpdate extends TypeScriptFileUpdate {
       this.requestImportForRouteLoader(_route);
     } else {
       const routeName = Util.lowerDashed((_route.name || _route.path)!);
-      const modulePath = `./${routeName}/${routeName}`;
+      const modulePath = _route.modulePath ?? `./${routeName}/${routeName}`;
       this.requestImportForRouteIdentifier(
         { ..._route, modulePath },
         true // is default - for React, we import the component as `import X from 'module'`.

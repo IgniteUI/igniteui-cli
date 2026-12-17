@@ -33,7 +33,7 @@ describe("Unit - commands in a project of the custom framework", () => {
 		spyOn(ProjectConfig, "hasLocalConfig").and.returnValue(true);
 		spyOn(ProjectConfig, "getConfig").and.callFake(() => config);
 		spyOn(PackageManager, "ensureIgniteUISource").and.returnValue(Promise.resolve());
-		spyOn(PackageManager, "installPackages").and.returnValue(Promise.resolve());
+		spyOn(PackageManager, "installPackages").and.returnValue(Promise.resolve(true));
 		App.container.set(TEMPLATE_MANAGER, jasmine.createSpyObj("TemplateManager", {
 			getFrameworkById: { id: "custom", projectLibraries: [] },
 			getProjectLibrary: {}

@@ -30,9 +30,11 @@ export class WebComponentsTypeScriptFileUpdate extends TypeScriptFileUpdate {
 		anchorElement: PropertyAssignment = WC_ANCHOR_ELEMENT
 	): void {
 		const routeName = Util.lowerDashed((route.name || route.path)!);
-		this.requestSideEffectsImportForModule(`./${routeName}/${routeName}`);
+		// the module is the component's own file, imported for its side effects and never by name
+		const { modulePath, ...entry } = route;
+		this.requestSideEffectsImportForModule(modulePath ?? `./${routeName}/${routeName}`);
 		if (!route.lazyload) {
-			this.requestImportForRouteIdentifier(route);
+			this.requestImportForRouteIdentifier(entry);
 		}
 
 		const structure = this.buildRouteStructure(route, multiline);

@@ -17,6 +17,12 @@ import {
 /** The framework of projects the CLI has no templates of its own for; the project type tells them apart */
 export const REGISTRY_CUSTOM_FRAMEWORK = "custom";
 
+/** Files of a project that registering a view, recording it and adding its packages rewrite */
+const REWRITTEN_FILES = [
+	"ignite-ui-cli.json", "package.json", "src/app/app.routes.ts", "src/app/app-routing-module.ts", "src/app/app-module.ts",
+	"src/app/app-routes.tsx", "src/app/app-routing.ts"
+];
+
 /** Frameworks a template from a registry can be added to */
 export const REGISTRY_ADD_FRAMEWORKS = ["angular", "react", "webcomponents", REGISTRY_CUSTOM_FRAMEWORK];
 
@@ -51,6 +57,8 @@ export interface RegistryAddPlan {
 	files: RegistryAddFile[];
 	/** Dot files of the item the project already has; they are left as they are */
 	skipped: string[];
+	/** Files of the project that adding the view rewrites: its routes, its module, the CLI's config and package.json */
+	modifies?: string[];
 	/** Text of the item for after the files are written */
 	notes?: string;
 	warnings: string[];
@@ -121,6 +129,10 @@ export async function planRegistryAdd(request: RegistryAddRequest): Promise<Regi
 		throw new RegistryError("framework_mismatch",
 			`${itemId} is a ${item.framework} (${item.projectType}) template; this is a ${framework} (${projectType}) project.`);
 	}
+	if (item.packages.length && !project.fileExists("package.json")) {
+		throw new RegistryError("invalid_payload",
+			`${itemId} adds packages, and this folder has no package.json to add them to. Nothing was written.`);
+	}
 	const template = request.templateManager.loadRegistryTemplate(writeRegistryItemToCache(reference.namespace, item));
 	if (!template) {
 		throw new RegistryError("framework_mismatch", `${itemId} is for a framework this command can't add templates to.`);
@@ -171,8 +183,10 @@ export async function planRegistryAdd(request: RegistryAddRequest): Promise<Regi
 	if (files.some(file => file.target.startsWith(".github/")) && !project.fileExists(".git/HEAD") && !project.fileExists(".git")) {
 		warnings.push("GitHub reads .github at the root of a repository only, and this folder is not one. Move the folder there.");
 	}
+	const modifies = [...REWRITTEN_FILES, ...(request.modulePath !== undefined ? [`src/app/${request.modulePath}`] : [])]
+		.filter(file => project.fileExists(file));
 	return {
-		itemId, name, version: item.version, location: registry.location, template, files, skipped, warnings,
+		itemId, name, version: item.version, location: registry.location, template, files, skipped, modifies, warnings,
 		...(item.notes ? { notes: item.notes } : {})
 	};
 }
@@ -237,6 +251,16 @@ export function writeRegistryFiles(plan: RegistryAddPlan, root: string): void {
 /** Refuses a plan with a file that a link or junction in the project would take out of it or to a protected path */
 export function checkRegistryTargets(plan: RegistryAddPlan, root: string): void {
 	const base = fs.realpathSync(root);
+	for (const file of plan.modifies ?? []) {
+		const target = path.join(root, file);
+		if (fs.existsSync(target)) {
+			const real = fs.realpathSync(target);
+			if (real !== base && !real.startsWith(base + path.sep)) {
+				throw new RegistryError("invalid_payload",
+					`${file} is a link to a file outside the project, and adding the view would change that file. Nothing was written.`);
+			}
+		}
+	}
 	for (const file of plan.files) {
 		const target = path.join(root, file.target);
 		let folder = path.dirname(target);

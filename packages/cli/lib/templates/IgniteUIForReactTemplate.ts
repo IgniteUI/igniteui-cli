@@ -94,8 +94,9 @@ export class IgniteUIForReactTemplate implements Template {
 
 			routingModule.addRoute({
 					path: this.fileName(name),
-					element: Util.className(name),
-					text: Util.nameFromPath(name)
+					element: Util.className(Util.nameFromPath(name)),
+					text: Util.nameFromPath(name),
+					modulePath: `./${this.folderName(name)}/${this.fileName(name)}`
 				},
 				false // multiline
 			);

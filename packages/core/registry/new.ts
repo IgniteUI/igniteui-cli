@@ -35,7 +35,7 @@ const SENSITIVE_FILES: [RegExp, string][] = [
 	[/(^|\/)(\.claude\/.*|\.cursor\/.*|\.gemini\/.*|\.codex\/.*|\.windsurf\/.*|\.agents\/.*|\.mcp\.json|\.vscode\/mcp\.json)$/i,
 		"AI agent configuration"],
 	// read by an agent in the folder they are in, not only at the root
-	[/(^|\/)((AGENTS|CLAUDE|GEMINI)\.md|\.cursorrules|\.windsurfrules|\.clinerules)$/i, "AI agent instructions"],
+	[/(^|\/)((AGENTS|CLAUDE|GEMINI)(\.[\w-]+)?\.md|\.cursorrules|\.windsurfrules|\.clinerules)$/i, "AI agent instructions"],
 	[/^\.github\/(copilot-instructions\.md|instructions\/.*|prompts\/.*)$/i, "AI agent instructions"]
 ];
 
@@ -76,8 +76,8 @@ export interface RegistryNewPlan {
 	/** Script to start the app with, when the project has one */
 	startScript?: string;
 	notes?: string;
-	/** The registry as the new project's config gets it: the address, never headers */
-	registry: RegistryConfigEntry;
+	/** The registry as the new project's config gets it: the address, never headers. Left out when the address can hold a credential. */
+	registry?: RegistryConfigEntry;
 }
 
 /** For the terminal: one line without control characters */
@@ -86,7 +86,19 @@ function shown(value: unknown, length = 200): string {
 	return line.length > length ? `${line.slice(0, length)} ... (${line.length - length} more characters)` : line;
 }
 
-const isForeign = (source: unknown) => typeof source !== "string" || /[:\/]/.test(source);
+/**
+ * A script as npm will run it, whole: a cut or a line break turned into a space is a place to hide a command.
+ * Control characters are written out, and runs of spaces, which only push text off the screen, are shortened.
+ */
+function shownScript(value: unknown): string {
+	const names: { [character: string]: string } = { "\n": "\\n", "\r": "\\r", "\t": "\\t" };
+	return String(value)
+		.replace(UNPRINTABLE, character => names[character] ?? "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0"))
+		.replace(/ {2,}/g, " ").trim();
+}
+
+// a version or range has none of these; a URL, a git repository, a path, an alias or an archive, which npm reads as a file, does
+const isForeign = (source: unknown) => typeof source !== "string" || /[:\/\\]|^\.|\.(tgz|tar\.gz|tar)$/i.test(source.trim());
 
 /** The versions of an `overrides` tree that are not a version of the npm registry */
 function foreignOverrides(overrides: unknown, name = "overrides"): { name: string, source: string }[] {
@@ -129,7 +141,7 @@ function readLockFile(plan: RegistryNewPlan, file: RegistryNewFile): void {
 		for (const [name, entry] of depth > 50 ? [] : entries(tree)) {
 			check(name, entry);
 			const version = (entry as { version?: unknown } | null)?.version;
-			if (typeof version === "string" && /[:\/]/.test(version)) {
+			if (typeof version === "string" && isForeign(version)) {
 				note(name, version);
 			}
 			walk((entry as { dependencies?: unknown } | null)?.dependencies, depth + 1);
@@ -154,7 +166,7 @@ function readPackageFiles(plan: RegistryNewPlan): void {
 		}
 		const scripts = manifest.scripts && typeof manifest.scripts === "object" ? manifest.scripts as { [name: string]: unknown } : {};
 		for (const name of INSTALL_SCRIPTS.filter(x => scripts[x] !== undefined)) {
-			plan.installScripts.push({ file: file.target, name, command: shown(scripts[name]) });
+			plan.installScripts.push({ file: file.target, name, command: shownScript(scripts[name]) });
 		}
 		if (file.target.toLowerCase() === PACKAGE_FILE) {
 			plan.startScript = ["dev", "start"].find(x => typeof scripts[x] === "string");
@@ -162,7 +174,6 @@ function readPackageFiles(plan: RegistryNewPlan): void {
 		for (const field of DEPENDENCY_FIELDS) {
 			const packages = manifest[field] && typeof manifest[field] === "object" ? manifest[field] as { [name: string]: unknown } : {};
 			for (const [name, source] of Object.entries(packages)) {
-				// a version or range has none of these; a URL, a git repository, a file or an alias does
 				if (isForeign(source)) {
 					plan.foreignPackages.push({ file: file.target, name: shown(name, 100), source: shown(source) });
 				}
@@ -233,9 +244,15 @@ export async function planRegistryNew(request: RegistryNewRequest): Promise<Regi
 		foreignPackages: [],
 		warnings: [],
 		hasPackageFile: files.some(x => x.target.toLowerCase() === PACKAGE_FILE),
-		registry: ref ? { url, ref } : url,
 		...(item.notes ? { notes: item.notes } : {})
 	};
+	// the project's config is committed with the project, and a query string is where a URL carries a key or a signature
+	if (/[?#]/.test(url)) {
+		plan.warnings.push(`The address of ${reference.namespace} has a query string, which can hold a credential, so it is not written ` +
+			`to the project's ${ProjectConfig.configFile}. The registry of the global configuration is used.`);
+	} else {
+		plan.registry = ref ? { url, ref } : url;
+	}
 	for (const file of files) {
 		const kind = SENSITIVE_FILES.find(([pattern]) => pattern.test(file.target));
 		if (kind) {
@@ -292,7 +309,7 @@ export function writeRegistryProject(plan: RegistryNewPlan, parent: string): str
 				isShowcase: false,
 				version: ""
 			},
-			registries: { [plan.namespace]: plan.registry },
+			...(plan.registry ? { registries: { [plan.namespace]: plan.registry } } : {}),
 			build: {}
 		};
 		fs.writeFileSync(path.join(root, ProjectConfig.configFile), JSON.stringify(config, null, 4) + "\n", { flag: "wx" });

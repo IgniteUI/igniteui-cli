@@ -79,7 +79,13 @@ async function addFromRegistry(
 		return failRegistryAdd(`The files were written, but the view could not be registered in the app: ${(error as Error).message}`);
 	}
 	templateManager.updateProjectConfiguration(template);
-	template.packages.forEach(x => PackageManager.queuePackage(x));
+	try {
+		for (const packageName of template.packages) {
+			await PackageManager.queuePackage(packageName);
+		}
+	} catch (error) {
+		return failRegistryAdd(`The view was added, but its packages could not be added to package.json: ${(error as Error).message}`);
+	}
 	Util.log(`${Util.greenCheck()} View '${plan.name}' added.`);
 
 	await PackageManager.flushQueue(true);

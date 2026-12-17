@@ -46,7 +46,13 @@ export class ProjectConfig {
 	public static setConfig(config: Config, global: boolean = false) {
 		if (global) {
 			const filePath = path.join(os.homedir(), this.configFile);
-			fs.writeFileSync(filePath, JSON.stringify(config, null, 4) + "\n");
+			const hasCredentials = Object.values(config.registries ?? {})
+				.some(entry => !!entry && typeof entry === "object" && !!entry.headers);
+			fs.writeFileSync(filePath, JSON.stringify(config, null, 4) + "\n", { mode: 0o600 });
+			if (hasCredentials) {
+				// the mode above is for a new file only; one that was there keeps its own
+				fs.chmodSync(filePath, 0o600);
+			}
 		} else {
 			App.container.get<IFileSystem>(FS_TOKEN).writeFile(this.configFile, JSON.stringify(config, null, 4) + "\n");
 		}
