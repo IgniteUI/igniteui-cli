@@ -177,7 +177,7 @@
     .control-item {
         padding-right: 20px;
         label {
-            color: var(--igx-surface-500-contrast);
+            color: var(--ig-surface-500-contrast);
         }
     }
     .igx-slider,
@@ -226,15 +226,18 @@
     height: 100%;
 }
 
-@include core();
-
-$green-palette: palette($primary: #09f, $secondary: #72da67, $surface: #333);
+$green-palette: palette(
+    $primary: #09f,
+    $secondary: #72da67,
+    $surface: #333,
+    $gray: #fff
+);
 
 :host {
   ::ng-deep {
 
     .fin-dark-theme {
-      @include dark-theme($green-palette);
+      @include theme($green-palette, $schema: $dark-material-schema);
        background: #333;
 
        igx-grid-cell {
