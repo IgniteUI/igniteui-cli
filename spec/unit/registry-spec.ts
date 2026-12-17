@@ -110,7 +110,9 @@ describe("Unit - Template registries", () => {
 				"src/nodemon.json", "yarn.lock", "apps/site/pnpm-lock.yaml", "bun.lock", "bun.lockb", "ignite-ui-cli.json",
 				"src/Ignite-UI-CLI.json", "webpack.config.babel.js", "gulpfile.js", "Gruntfile.ts", "gulpfile.babel.js",
 				"AGENTS.override.md", "src/app/__path__/CLAUDE.local.md", "src/views/orders/prettier.config.js",
-				"src/app/__path__/stylelint.config.mjs", "src/app/eslint.config.js", "src/postcss.config.cjs", "src/lint-staged.config.js"
+				"src/app/__path__/stylelint.config.mjs", "src/app/eslint.config.js", "src/postcss.config.cjs", "src/lint-staged.config.js",
+				"tsconfig.json", "src/app/__path__/tsconfig.json", "src/tsconfig.app.json", "src/app/jsconfig.json",
+				"buildspec.yml", "cloudbuild.yaml", "appveyor.yml"
 			];
 			for (const value of refused) {
 				expect(isRegistryFilePath(value)).withContext(value).toBeFalse();
@@ -167,7 +169,8 @@ describe("Unit - Template registries", () => {
 		it("refuses package entries that are not a name with a plain version", () => {
 			const hostile = [
 				"pkg && rm -rf /", "git+https://evil.example/x.git", "https://evil.example/x.tgz", "file:../x", "../x",
-				"pkg@>=1 <2", "pkg@npm:other@1", "Pkg", "@scope", "pkg@", 5, "ui@payload.tgz", "payload.tgz", "ui@vendor.tar.gz", "ui@x.TAR"
+				"pkg@>=1 <2", "pkg@npm:other@1", "Pkg", "@scope", "pkg@", 5, "ui@payload.tgz", "payload.tgz", "ui@vendor.tar.gz", "ui@x.TAR",
+				"orders@.", "orders@..", "orders@.cache"
 			];
 			for (const entry of hostile) {
 				expect(code(() => validateItem(meta({ packages: [entry] }), [file("a.ts")], "orders-grid")))

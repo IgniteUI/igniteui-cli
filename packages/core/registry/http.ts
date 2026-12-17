@@ -181,7 +181,8 @@ async function get(target: string, options: RegistryRequestOptions): Promise<Buf
 			continue;
 		}
 		if (response.status === 404) {
-			throw failed("not_found", 404, `Not found: ${url.href}`);
+			// without the query, which can hold a key or a signature
+			throw failed("not_found", 404, `Not found: ${url.origin}${url.pathname}${url.search ? "?***" : ""}`);
 		}
 		if (response.status === 401) {
 			throw failed("unauthorized", 401, trusted

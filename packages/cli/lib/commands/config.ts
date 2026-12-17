@@ -101,6 +101,12 @@ const command: ConfigCommandType = {
 			config = ProjectConfig.localConfig();
 		}
 
+		if (argv.property === "registries") {
+			// the value of this command is sent to analytics, and a registry can have a secret in a header or in its address
+			process.stderr.write(Util.color("Registries are set with: ig registry add <namespace> <url>", "red") + "\n");
+			process.exitCode = 1;
+			return;
+		}
 		const validationResult = ProjectConfig.validateProperty(argv.property!, argv.value as string);
 		if (!validationResult.valid) {
 			Util.error(validationResult.message!, "red");

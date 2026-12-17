@@ -30,7 +30,7 @@ async function addFromRegistry(
 	let plan: RegistryAddPlan;
 	try {
 		plan = await planRegistryAdd({
-			template: argv.template!, name: fileName, framework, projectType, modulePath: argv.module, templateManager
+			template: argv.template!, name: fileName, framework, projectType, modulePath: argv.module, skipRoute: argv.skipRoute, templateManager
 		});
 	} catch (error) {
 		if (error instanceof RegistryError) {

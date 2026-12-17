@@ -25,7 +25,7 @@ const SENSITIVE_FILES: [RegExp, string][] = [
 	[/(^|\/)binding\.gyp$/i, "native build, runs when the packages are installed"],
 	[/^\.github\/workflows\//i, "CI workflow"],
 	[/^\.(gitea|forgejo)\/workflows\//i, "CI workflow"],
-	[/^(\.gitlab-ci\.yml|azure-pipelines\.ya?ml|bitbucket-pipelines\.yml|\.travis\.yml|\.drone\.yml|\.woodpecker(\.ya?ml|\/.*)|Jenkinsfile|\.circleci\/.*)$/i,
+	[/^(\.gitlab-ci\.yml|azure-pipelines\.ya?ml|bitbucket-pipelines\.yml|\.travis\.yml|\.drone\.yml|\.woodpecker(\.ya?ml|\/.*)|Jenkinsfile|\.circleci\/.*|buildspec\.ya?ml|cloudbuild\.ya?ml|\.?appveyor\.ya?ml)$/i,
 		"CI pipeline"],
 	[/(^|\/)(\.husky|\.githooks)\//i, "git hook"],
 	[/(^|\/)(\.pre-commit-config\.yaml|lefthook\.ya?ml)$/i, "git hook"],

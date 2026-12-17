@@ -277,20 +277,43 @@ describe("Unit - Registry commands", () => {
 			expect(registered).not.toContain("Reports/");
 		});
 
+		it("refuses a view without the file its route imports, unless no route is written", async () => {
+			routes["https://templates.example/r/orders-grid.json"] =
+				item({ files: [{ path: "src/app/__path__/index.tsx", content: "export default 1;\n" }] });
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", yes: true }));
+
+			expect(process.exitCode).toBe(1);
+			expect(errors.pop()).toContain("has no component file (src/app/__path__/__filePrefix__.tsx, .ts, .jsx or .js)");
+			expect(fs.existsSync(path.join(project, "src"))).toBeFalse();
+
+			process.exitCode = undefined;
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", skipRoute: true, yes: true }));
+			expect(errors).toEqual([]);
+			expect(fs.existsSync(path.join(project, "src/app/orders/index.tsx"))).toBeTrue();
+		});
+
+		it("does not print the query of an address that was not found", async () => {
+			fs.writeFileSync(path.join(root, "home", "ignite-ui-cli.json"),
+				JSON.stringify({ registries: { "@signed": "https://templates.example/r/{name}.json?sig=s3cret" } }));
+			await addCmd.handler(args({ template: "@signed/missing", name: "orders", yes: true }));
+
+			const message = errors.pop();
+			expect(message).toContain("Not found: https://templates.example/r/missing.json?***");
+			expect(message).not.toContain("s3cret");
+		});
+
 		it("writes nothing when a file it would rewrite is a link out of the project", async () => {
 			const outside = path.join(root, "outside");
 			fs.mkdirSync(outside);
 			fs.writeFileSync(path.join(outside, "app-routes.tsx"), "export const routes = [\n];\n");
 			fs.mkdirSync(path.join(project, "src"));
 			fs.symlinkSync(outside, path.join(project, "src/app"), "junction");
-			routes["https://templates.example/r/orders-grid.json"] =
-				item({ files: [{ path: "src/views/__path__/__filePrefix__.tsx", content: "export default 1;\n" }] });
 			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", yes: true }));
 
 			expect(process.exitCode).toBe(1);
 			expect(errors.pop()).toContain("src/app/app-routes.tsx is a link to a file outside the project");
 			expect(fs.readFileSync(path.join(outside, "app-routes.tsx"), "utf8")).toBe("export const routes = [\n];\n");
-			expect(fs.existsSync(path.join(project, "src/views"))).toBeFalse();
+			expect(fs.readdirSync(outside)).toEqual(["app-routes.tsx"]);
 		});
 
 		it("writes nothing for a template with packages when the project has no package.json", async () => {

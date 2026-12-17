@@ -28,8 +28,9 @@ const VERSION_PATTERN = /^[A-Za-z0-9][\w.+-]{0,63}$/;
 export const REGISTRY_TOKEN_PATTERN = /^[\w.@\/ -]{1,100}$/;
 // npm reads a name or a version that ends like an archive as a file of the project, not as a package of its registry
 const PACKAGE_ARCHIVE_PATTERN = /\.(tgz|tar\.gz|tar)$/i;
-// a name with an optional version or range of the characters `Util.sanitizeShellArg` keeps
-const PACKAGE_PATTERN = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(@[\w.^~-]+)?$/;
+// a name with an optional version or range of the characters `Util.sanitizeShellArg` keeps; a version does not
+// start with a dot, which npm reads as a folder
+const PACKAGE_PATTERN = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(@[\w^~][\w.^~-]*)?$/;
 const PACKAGE_NAME_PATTERN = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const RANGE_PATTERN = /^[\w.^~<>=|*+ -]{1,100}$/;
 const IDENTIFIER_PATTERN = /^[A-Za-z_$][\w$]{0,99}$/;
@@ -99,13 +100,13 @@ const GITHUB_CHOOSER_CONFIG = /\/config\.[^/]+$/i;
 
 // read in any folder: by a package manager, a native build, an AI agent or this CLI, or by a formatter or a linter,
 // which look for their configuration from the file they are run on
-const TOOL_FILES = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|ignite-ui-cli\.json|binding\.gyp|bunfig\.toml|pnpm-workspace\.yaml|nodemon\.json|(AGENTS|CLAUDE|GEMINI)(\.[\w-]+)?\.md|(prettier|stylelint|eslint|postcss|lint-staged)\.config\.[cm]?[jt]s)$/i;
+const TOOL_FILES = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|ignite-ui-cli\.json|binding\.gyp|bunfig\.toml|pnpm-workspace\.yaml|nodemon\.json|(AGENTS|CLAUDE|GEMINI)(\.[\w-]+)?\.md|(prettier|stylelint|eslint|postcss|lint-staged)\.config\.[cm]?[jt]s|[jt]sconfig(\.[\w-]+)*\.json)$/i;
 // looked up from the folder a tool runs in: the configuration of a bundler, a test runner or a linter, and CI pipelines.
 // JSON too: such a file names the code to run (a Babel plugin, a Jest setup file)
 const TOOL_FILES_OUTSIDE_SOURCES = new RegExp("(^|/)(" + [
 	"[^/]+\\.(config|conf|workspace)(\\.[\\w-]+)?\\.([cm]?[jt]s|json)",
 	"(gulpfile|gruntfile)(\\.[\\w-]+)?\\.[cm]?[jt]s",
-	"Jenkinsfile", "azure-pipelines\\.ya?ml", "bitbucket-pipelines\\.yml"
+	"Jenkinsfile", "azure-pipelines\\.ya?ml", "bitbucket-pipelines\\.yml", "buildspec\\.ya?ml", "cloudbuild\\.ya?ml", "appveyor\\.ya?ml"
 ].join("|") + ")$", "i");
 
 /**
@@ -157,7 +158,7 @@ export const REGISTRY_PROJECT_FRAMEWORKS: readonly string[] = ["angular", "react
 
 export const REGISTRY_FILE_PATH_HINT = "Dot files and folders are refused, except " +
 	`${REGISTRY_DOT_FILES.join(", ")} and the issue and pull request templates of .github. So are files a tool reads on its own: ` +
-	"package.json, binding.gyp, AGENTS.md, prettier.config.js and the like in any folder, and other *.config.js, .ts or .json files " +
+	"package.json, tsconfig.json, binding.gyp, AGENTS.md, prettier.config.js and the like in any folder, and other *.config.js, .ts or .json files " +
 	"and CI pipelines outside src.";
 
 /** Whether a file is text that placeholders can be replaced in; anything else is copied as it is */

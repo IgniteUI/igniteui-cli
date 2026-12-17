@@ -23,6 +23,9 @@ const REWRITTEN_FILES = [
 	"src/app/app-routes.tsx", "src/app/app-routing.ts"
 ];
 
+/** The path, with its placeholders and without its extension, of the file a React or a Web Components route imports */
+const ROUTED_COMPONENT_FILE = "src/app/__path__/__filePrefix__";
+
 /** Frameworks a template from a registry can be added to */
 export const REGISTRY_ADD_FRAMEWORKS = ["angular", "react", "webcomponents", REGISTRY_CUSTOM_FRAMEWORK];
 
@@ -34,6 +37,8 @@ export interface RegistryAddRequest {
 	framework: string;
 	projectType: string;
 	modulePath?: string;
+	/** No route is written for the view */
+	skipRoute?: boolean;
 	templateManager: BaseTemplateManager;
 	fetch?: FetchLike;
 }
@@ -184,6 +189,13 @@ export async function planRegistryAdd(request: RegistryAddRequest): Promise<Regi
 	const componentFile = replacePlaceholders(ANGULAR_COMPONENT_FILE, pathConfig).replace(/\\/g, "/");
 	if (framework === "angular" && !files.some(file => file.target === componentFile)) {
 		throw new RegistryError("invalid_payload", `${itemId} has no component file (${ANGULAR_COMPONENT_FILE}), so it cannot be added.`);
+	}
+	// the route of a React or a Web Components view imports this file
+	const routed = replacePlaceholders(ROUTED_COMPONENT_FILE, pathConfig).replace(/\\/g, "/");
+	if ((framework === "react" || framework === "webcomponents") && !request.skipRoute
+		&& !files.some(file => file.target.startsWith(`${routed}.`) && /^[cm]?[jt]sx?$/.test(file.target.slice(routed.length + 1)))) {
+		throw new RegistryError("invalid_payload", `${itemId} has no component file (${ROUTED_COMPONENT_FILE}.tsx, .ts, .jsx or .js) ` +
+			"for the route to import. Add it without a route: --skip-route");
 	}
 
 	const warnings = checkRegistryRequires(item.requires, item.packages.map(x => x.split(/@(?=[^\/]+$)/)[0]));
