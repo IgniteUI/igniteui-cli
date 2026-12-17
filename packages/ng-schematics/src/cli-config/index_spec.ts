@@ -679,6 +679,45 @@ export const appConfig: ApplicationConfig = {
 			expect(content.servers).toBeUndefined();
 		});
 
+		for (const assistant of ["antigravity", "gemini"]) {
+			it(`should write .agents/mcp_config.json and .gemini/settings.json when assistant is ${assistant}`, async () => {
+				const messages: string[] = [];
+				runner.logger.subscribe(entry => entry.level === "info" && messages.push(entry.message));
+
+				await runner.runSchematic("ai-config", { assistants: [assistant] }, tree);
+
+				for (const filePath of ["/.agents/mcp_config.json", "/.gemini/settings.json"]) {
+					const content = JSON.parse(tree.readContent(filePath));
+					expect(content.mcpServers["igniteui-cli"]).withContext(filePath).toEqual({ command: "npx", args: ["-y", "@igniteui/mcp-server"] });
+					expect(content.mcpServers["angular-cli"]).withContext(filePath).toEqual({ command: "npx", args: ["-y", "@angular/cli", "mcp"] });
+				}
+				expect(messages).toEqual(assistant === "gemini"
+					? ["Google moves Gemini CLI users to Antigravity, so the gemini assistant now configures Antigravity: " +
+						"it writes .agents/mcp_config.json as well as .gemini/settings.json."]
+					: []);
+			});
+		}
+
+		it("should name the schematic in the note on a .gemini/settings.json whose servers .agents/mcp_config.json lacks", async () => {
+			tree.create("/.gemini/settings.json", JSON.stringify({ mcpServers: { "igniteui-theming": { command: "npx", args: [] } } }));
+			const messages: string[] = [];
+			runner.logger.subscribe(entry => entry.level === "info" && messages.push(entry.message));
+
+			await runner.runSchematic("ai-config", { assistants: ["generic"] }, tree);
+
+			expect(messages).toEqual([
+				".gemini/settings.json lists Ignite UI MCP servers, but Antigravity reads them from .agents/mcp_config.json, " +
+					"which doesn't exist. Run: ng g @igniteui/angular-schematics:ai-config --assistants antigravity."
+			]);
+		});
+
+		it("should pass the antigravity and gemini agents", async () => {
+			await runner.runSchematic("ai-config", { agents: ["antigravity", "gemini"] }, tree);
+
+			expect(aiSkillsModule.copyAISkillsToProject).toHaveBeenCalledWith(["antigravity", "gemini"], "angular");
+			expect(aiSkillsModule.copyAgentInstructionFiles).toHaveBeenCalledWith(["antigravity", "gemini"], "angular");
+		});
+
 		it("should not copy agent files when agents is none", async () => {
 			await runner.runSchematic("ai-config", { agents: ["none"] }, tree);
 

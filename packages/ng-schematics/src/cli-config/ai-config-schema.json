@@ -7,12 +7,12 @@
   "properties": {
     "agents": {
       "type": "array",
-      "description": "AI agents/tools to generate configuration files for. cursor, codex, windsurf and junie are kept for compatibility: they write .agents/skills and AGENTS.md, like generic.",
+      "description": "AI agents/tools to generate configuration files for. cursor, codex, windsurf, gemini and junie are kept for compatibility: gemini writes .agents/skills and GEMINI.md, like antigravity, and the others write .agents/skills and AGENTS.md, like generic.",
       "alias": "a",
       "default": ["claude", "generic"],
       "items": {
         "type": "string",
-        "enum": ["none", "generic", "claude", "copilot", "cursor", "codex", "windsurf", "gemini", "junie"]
+        "enum": ["none", "generic", "claude", "copilot", "antigravity", "cursor", "codex", "windsurf", "gemini", "junie"]
       },
       "x-prompt": {
         "message": "Which AI agents do you want to generate skills and instructions for?",
@@ -23,17 +23,17 @@
           { "value": "generic", "label": "Generic (Add .agents/skills and AGENTS.md: Codex, Cursor, Junie, Devin, Copilot and others)" },
           { "value": "claude", "label": "Claude (Add .claude/skills and CLAUDE.md)" },
           { "value": "copilot", "label": "Copilot (Add .github/skills and copilot-instructions.md)" },
-          { "value": "gemini", "label": "Gemini (Add .agents/skills and GEMINI.md)" }
+          { "value": "antigravity", "label": "Antigravity (Add .agents/skills and GEMINI.md)" }
         ]
       }
     },
     "assistants": {
       "type": "array",
-      "description": "Coding assistant(s) to configure MCP servers for. vscode is kept for compatibility and writes .mcp.json, like generic.",
+      "description": "Coding assistant(s) to configure MCP servers for. vscode and gemini are kept for compatibility: vscode writes .mcp.json, like generic, and gemini writes .agents/mcp_config.json and .gemini/settings.json, like antigravity.",
       "default": ["generic"],
       "items": {
         "type": "string",
-        "enum": ["none", "generic", "vscode", "cursor", "gemini", "junie"]
+        "enum": ["none", "generic", "vscode", "cursor", "antigravity", "gemini", "junie"]
       },
       "x-prompt": {
         "message": "Which coding assistants should MCP servers be configured for?",
@@ -43,7 +43,7 @@
           { "value": "none", "label": "None (skip MCP configuration)" },
           { "value": "generic", "label": ".mcp.json (VS Code, Claude Code, GitHub Copilot, and other assistants)" },
           { "value": "cursor", "label": "Cursor" },
-          { "value": "gemini", "label": "Gemini" },
+          { "value": "antigravity", "label": "Antigravity" },
           { "value": "junie", "label": "JetBrains Junie" }
         ]
       }

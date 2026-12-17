@@ -77,10 +77,10 @@ describe("Help command", () => {
 											projects install them anyway: \`ng add\` needs them)  [boolean]
 				--template            Project template                            [string]
 				--agents              AI agents/tools to generate configuration files for
-					[array] [choices: "generic", "claude", "copilot", "cursor", "codex",
+					[array] [choices: "generic", "claude", "copilot", "antigravity", "cursor", "codex",
 											"windsurf", "gemini", "junie", "none"]
 				--assistants          Coding assistant(s) to configure MCP servers for
-					[array] [choices: "generic", "cursor", "gemini", "junie", "vscode",
+					[array] [choices: "generic", "cursor", "antigravity", "junie", "vscode", "gemini",
 																			"none"]
 
 			Examples:
@@ -293,9 +293,9 @@ describe("Help command", () => {
 		-v, --version     Show current Ignite UI CLI version                           [boolean]
 		-h, --help        Show help                                                    [boolean]
 			--agents      AI agents/tools to generate configuration files for          [array]
-				[choices: "generic", "claude", "copilot", "cursor", "codex", "windsurf", "gemini", "junie", "none"]
+				[choices: "generic", "claude", "copilot", "antigravity", "cursor", "codex", "windsurf", "gemini", "junie", "none"]
 			--assistants  Coding assistant(s) to configure MCP servers for             [array]
-				[choices: "generic", "cursor", "gemini", "junie", "vscode", "none"]
+				[choices: "generic", "cursor", "antigravity", "junie", "vscode", "gemini", "none"]
 		-f, --framework   Manually set project framework to configure AI for.          [string]
 			[choices: "angular", "blazor", "react", "webcomponents"]`;
 

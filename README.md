@@ -178,12 +178,12 @@ You will be prompted with two selections:
   - **Generic**: `.agents/skills` and `AGENTS.md`, read by Codex, Cursor, JetBrains Junie, Devin (formerly Windsurf), GitHub Copilot and others
   - **Claude**: `.claude/skills` and `.claude/CLAUDE.md`, for Claude Code, which reads `.claude/skills` and not `.agents/skills`
   - **Copilot**: `.github/skills` and `.github/copilot-instructions.md`, GitHub Copilot's own folder
-  - **Gemini**: `.agents/skills` and `GEMINI.md` in the project root. Gemini CLI reads `.agents/skills`, but not `AGENTS.md` unless its `context.fileName` setting lists it
+  - **Antigravity** (formerly Gemini): `.agents/skills` and `GEMINI.md` in the project root, which the Antigravity CLI and IDE read, and so does Gemini CLI, which reads `AGENTS.md` only when its `context.fileName` setting lists it. Antigravity reads a root `AGENTS.md` as well, so with Generic it loads the Ignite UI instructions twice
 - **Coding assistants** — which assistants to configure MCP servers for (the workspace-root `.mcp.json` is selected by default; VS Code, Claude Code, GitHub Copilot and others read it)
 
 Some agents read more than one of these folders: GitHub Copilot reads `.agents/skills`, `.claude/skills` and `.github/skills`, and Cursor reads `.agents/skills` and `.claude/skills`. With the default Generic and Claude, they find each Ignite UI skill in two folders.
 
-`--agents` also accepts `cursor`, `codex`, `windsurf` and `junie`, kept for compatibility. They write `.agents/skills` and `AGENTS.md`, like `generic`.
+`--agents` also accepts `cursor`, `codex`, `windsurf` and `junie`, kept for compatibility. They write `.agents/skills` and `AGENTS.md`, like `generic`. `--agents gemini` is still accepted too and writes what `antigravity` writes.
 
 An instruction file that already exists with other content, such as an `AGENTS.md` or `GEMINI.md` you wrote or an agent's init command generated, is left as it is, and `ig ai-config` prints a note. To get the Ignite UI instructions, rename the file, run `ig ai-config` again and move what you want to keep into the new file. This also applies to a file an earlier version wrote, once the bundled instructions change.
 
@@ -195,9 +195,11 @@ You can also pass options directly:
 ig ai-config --agents generic claude --assistants generic cursor
 ```
 
-This creates or updates the assistant-specific MCP config file (`.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json` or `.junie/mcp/mcp.json`) with entries for the [Ignite UI MCP](#mcp-server) and `igniteui-theming` MCP servers (existing servers are preserved), copies AI coding skill files from installed Ignite UI packages, and generates agent-specific instruction files (e.g. `CLAUDE.md`, `AGENTS.md`). Entries in `.mcp.json` are written under `mcpServers` with `"type": "stdio"`, as the [VS Code MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) shows them.
+This creates or updates the assistant-specific MCP config file (`.mcp.json`, `.cursor/mcp.json`, `.agents/mcp_config.json`, `.gemini/settings.json` or `.junie/mcp/mcp.json`) with entries for the [Ignite UI MCP](#mcp-server) and `igniteui-theming` MCP servers (existing servers are preserved), copies AI coding skill files from installed Ignite UI packages, and generates agent-specific instruction files (e.g. `CLAUDE.md`, `AGENTS.md`). Entries in `.mcp.json` are written under `mcpServers` with `"type": "stdio"`, as the [VS Code MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) shows them.
 
 VS Code reads the workspace-root `.mcp.json`, so `ig ai-config` no longer writes `.vscode/mcp.json`, which VS Code reads only in its deprecated Local harness. `--assistants vscode` is still accepted and writes `.mcp.json`. An existing `.vscode/mcp.json` is left as it is. When it lists the Ignite UI servers, `ig ai-config` prints a note and `ig doctor` warns: once `.mcp.json` lists them too, you can remove them from `.vscode/mcp.json`; until then, `ig ai-config --assistants generic` adds them to `.mcp.json`.
+
+Google is moving Gemini CLI users to Antigravity, whose CLI and IDE read workspace MCP servers from `.agents/mcp_config.json` and not from `.gemini/settings.json`. The Gemini choice is now Antigravity: it writes `.agents/mcp_config.json`, and `.gemini/settings.json` as well, as Gemini CLI stays available through Gemini Code Assist Standard/Enterprise licences and paid API keys. `--assistants gemini` is still accepted and writes the same files. When `.gemini/settings.json` lists the Ignite UI servers and `.agents/mcp_config.json` doesn't list them all, as in a project configured by an earlier version, `ig ai-config` prints a note and `ig doctor` warns; `ig ai-config --assistants antigravity` adds them to `.agents/mcp_config.json`.
 
 The skills carry the metadata that [`gh skill`](https://cli.github.com/manual/gh_skill) (GitHub CLI) tracks installed skills by, so `gh skill list` shows the Ignite UI repository each one comes from:
 
