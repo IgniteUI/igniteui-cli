@@ -137,6 +137,17 @@ describe("Angular project scaffold", () => {
 		expect(readJson("ignite-ui-cli.json").project.themePath).toBe("Custom");
 	});
 
+	for (const theme of ["Default", "Custom"]) {
+		it(`loads the CSS reset in the ig.reset layer, after any @use, with the ${theme} theme`, async () => {
+			await emptyProject.scaffold({ name, theme });
+
+			const styles = read("src/styles.scss");
+			const reset = styles.indexOf(`@import "minireset.css/minireset.css" layer(ig.reset);`);
+			expect(reset).toBeGreaterThan(-1);
+			expect(styles.lastIndexOf("@use")).toBeLessThan(reset);
+		});
+	}
+
 	it("adds the packages and types the authentication templates use, up to the project's Angular major", async () => {
 		await authProject.scaffold({ name, theme: "Default" });
 

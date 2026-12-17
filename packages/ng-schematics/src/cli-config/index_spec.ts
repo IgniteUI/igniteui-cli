@@ -220,6 +220,22 @@ describe("cli-config schematic", () => {
 		expect(content.includes(`@use "${FEED_ANGULAR}`)).toBeTruthy();
 	});
 
+	for (const { file, rules } of [
+		{ file: "styles.scss", rules: `@use "sass:math";\n@use "config" with (\n  $a: 1\n);` },
+		{ file: "styles.scss", rules: `@forward "config";` },
+		{ file: "styles.sass", rules: `@use "sass:math"\n@use "config"` }
+	]) {
+		it(`should add the default theme after the existing rules of ${file}: ${rules.replace(/\s+/g, " ")}`, async () => {
+			tree.create(`/src/${file}`, `${rules}\nbody {}\n`);
+
+			await runner.runSchematic("cli-config", {}, tree);
+
+			const content = tree.readContent(`/src/${file}`);
+			expect(content.startsWith(`${rules}\n@use "${NPM_ANGULAR}/theming" as *;`)).toBeTrue();
+			expect(content.endsWith("@include theme($default-palette);\n\nbody {}\n")).toBeTrue();
+		});
+	}
+
 	it("should add the default css theme to the workspace", async () => {
 		const targetFile = "/angular.json";
 		expect(tree.exists(targetFile)).toBeTruthy();

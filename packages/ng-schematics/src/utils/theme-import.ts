@@ -69,7 +69,11 @@ function importDefaultThemeSass(tree: Tree, filePath: string) {
 	let content = tree.read(filePath)!.toString();
 
 	if (!content.includes(sassImports)) {
-		content = sassImports + content;
+		// Sass requires `@use` and `@forward` before any other rule
+		const loadRule = filePath.endsWith(".sass") ? /^@(?:use|forward)\b.*$/gm : /^@(?:use|forward)\b[^;]*;.*$/gm;
+		const lastRule = [...content.matchAll(loadRule)].pop();
+		const index = lastRule ? lastRule.index! + lastRule[0].length : 0;
+		content = content.slice(0, index) + sassImports + content.slice(index);
 	}
 
 	tree.overwrite(filePath, content);
