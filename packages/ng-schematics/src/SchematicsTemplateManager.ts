@@ -1,5 +1,5 @@
 import { IgniteUIForAngularTemplate } from "@igniteui/angular-templates";
-import { BaseTemplateManager, ProjectLibrary, Template, Util } from "@igniteui/cli-core";
+import { BaseTemplateManager, loadRegistryTemplateFolder, ProjectLibrary, Template, Util } from "@igniteui/cli-core";
 import * as path from "path";
 
 export class SchematicsTemplateManager extends BaseTemplateManager {
@@ -16,6 +16,11 @@ export class SchematicsTemplateManager extends BaseTemplateManager {
 		});
 		// cache projectIds before swapping to virtFs; TODO: Refactor away folder imports legacy;
 		projectLibrary[0].projectIds;
+	}
+
+	public override loadRegistryTemplate(templateDir: string): Template | null {
+		return loadRegistryTemplateFolder(templateDir, (framework, projectType, rootPath) =>
+			`${framework}|${projectType}` === "angular|igx-ts" ? new IgniteUIForAngularTemplate(rootPath) : null);
 	}
 
 	protected loadFromConfig(filePath: string): Template {

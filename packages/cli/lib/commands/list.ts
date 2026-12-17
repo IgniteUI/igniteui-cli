@@ -1,4 +1,8 @@
-import { App, BaseTemplateManager, Config, Framework, GoogleAnalytics, ProjectConfig, ProjectLibrary, TEMPLATE_MANAGER, Util } from "@igniteui/cli-core";
+import {
+	App, BaseTemplateManager, Config, Framework, getConfiguredRegistries, GoogleAnalytics, ProjectConfig, ProjectLibrary, RegistryError, resolveRegistry,
+	TEMPLATE_MANAGER, Util
+} from "@igniteui/cli-core";
+import { asNamespace } from "./registry";
 import { CommandType, PositionalArgs } from "./types";
 import { ArgumentsCamelCase } from "yargs";
 
@@ -20,7 +24,13 @@ const command: CommandType = {
 				describe: "Project type (depends on framework)",
 				type: "string"
 			})
+			.option("registry", {
+				describe: "Namespace of a configured template registry to list (e.g. @acme)",
+				type: "string",
+				requiresArg: true
+			})
 			.example("$0 list", "Show all frameworks and their project templates")
+			.example("$0 list --registry @acme", "List the templates of the registry configured as @acme")
 			.example("$0 list -f angular", "List component templates for Angular");
 	},
 	handler(argv: ArgumentsCamelCase<PositionalArgs>) {
@@ -38,11 +48,22 @@ const command: CommandType = {
 			inProject = true;
 		}
 
+		if (argv.registry) {
+			if (argv.type && !argv.framework) {
+				return Util.error("'--type' requires '--framework'", "red");
+			}
+			return listRegistry(asNamespace(argv.registry), argv.framework, argv.type, !inProject);
+		}
+
 		if (!inProject && !argv.framework) {
 			if (argv.type) {
 				return Util.error("'--type' requires '--framework'", "red");
 			}
 			return listAllFrameworks();
+		}
+
+		if (argv.framework === "custom") {
+			return listProjectRegistries(argv.type).then(() => undefined);
 		}
 
 		const templatesByGroup: { [group: string]: { id: string, description: string }[] } = {};
@@ -113,6 +134,86 @@ const command: CommandType = {
 		}
 	}
 };
+
+/**
+ * Lists what the configured registries have for a project of the custom framework, which has no
+ * templates in the CLI itself.
+ * @returns whether a registry is configured
+ */
+export async function listProjectRegistries(projectType?: string): Promise<boolean> {
+	let registries;
+	try {
+		registries = getConfiguredRegistries();
+	} catch {
+		registries = [] as ReturnType<typeof getConfiguredRegistries>;
+	}
+	if (!registries.length) {
+		Util.log("This project takes its templates from a template registry, and none is configured. " +
+			"Add one with: ig registry add <namespace> <url>");
+		return false;
+	}
+	for (const { namespace } of registries) {
+		await listRegistry(namespace, "custom", projectType, false);
+	}
+	return true;
+}
+
+/**
+ * Lists a registry's templates, only those for the framework and project type when they are known.
+ * @param projects false inside a project, where a project template is of no use
+ */
+async function listRegistry(namespace: string, framework?: string, projectType?: string, projects = true): Promise<void> {
+	GoogleAnalytics.post({
+		t: "event",
+		ec: "$ig list",
+		ea: "registry"
+	});
+
+	let location: string;
+	let items;
+	try {
+		const registry = resolveRegistry(namespace);
+		location = registry.location;
+		items = (await registry.getIndex()).items;
+	} catch (error) {
+		if (error instanceof RegistryError) {
+			// not Util.error: it sends the message, here with the registry's address, to analytics
+			process.stderr.write(Util.color(error.message, "red") + "\n");
+			process.exitCode = 1;
+			return;
+		}
+		throw error;
+	}
+
+	items = items.filter(x => (!framework || x.framework === framework) && (!projectType || x.projectType === projectType)
+		&& (projects || x.type !== "project"));
+	const scope = framework ? ` for ${framework}${projectType ? ` (${projectType})` : ""}` : "";
+	if (!items.length) {
+		return Util.log(`${namespace} (${location}) has no templates${scope}.`);
+	}
+
+	const idLength = Math.max(...items.map(x => x.id.length)) + namespace.length + 1;
+	const print = (title: string, group: typeof items) => {
+		if (!group.length) {
+			return;
+		}
+		Util.log(`${title} in ${namespace} (${location})${scope}:`);
+		for (const item of group) {
+			const details = [
+				item.version,
+				framework ? "" : `${item.framework} (${item.projectType})`,
+				item.description
+			].filter(x => x).join("  ");
+			Util.log("\t" + `${namespace}/${item.id}`.padEnd(idLength + 5) + details);
+		}
+	};
+	const templates = items.filter(x => x.type !== "project");
+	print("Templates", templates);
+	if (templates.length) {
+		Util.log(`Add one with: ig add ${namespace}/<template> <name>`);
+	}
+	print("Project templates", items.filter(x => x.type === "project"));
+}
 
 function listAllFrameworks() {
 	const templateManager = App.container.get<BaseTemplateManager>(TEMPLATE_MANAGER);

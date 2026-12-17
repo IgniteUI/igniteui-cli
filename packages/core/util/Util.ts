@@ -97,7 +97,7 @@ export class Util {
 				}
 				Util.createDirectory(path.dirname(targetPath));
 				const writeStream = fs.createWriteStream(targetPath);
-				const isImage = imageExtensions.indexOf(path.extname(targetPath)) !== -1;
+				const isImage = Util.isImageFile(targetPath);
 				fs.createReadStream(filePath)
 					// for image files, just copy the content
 					.pipe(!isImage ?
@@ -111,6 +111,11 @@ export class Util {
 				});
 			}
 		});
+	}
+
+	/** Files `processTemplates` copies as they are, without replacing placeholders */
+	public static isImageFile(filePath: string): boolean {
+		return imageExtensions.indexOf(path.extname(filePath)) !== -1;
 	}
 
 	public static applyConfigTransformation = (data: string, configuration: { [key: string]: string }): string => {
@@ -297,8 +302,8 @@ export class Util {
 			const targetHasThisKey = target.hasOwnProperty(key);
 
 			if (typeof source[key] === "object" && !sourceKeyIsArray) {
-				// object value:
-				if (!targetHasThisKey) {
+				// object value, which also replaces a primitive of the same key:
+				if (!targetHasThisKey || typeof target[key] !== "object" || target[key] === null) {
 					target[key] = {};
 				}
 				this.merge(target[key], source[key]);

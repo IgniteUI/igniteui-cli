@@ -99,7 +99,8 @@ export class PackageManager {
 		}
 	}
 
-	public static async installPackages(verbose: boolean = false) {
+	/** @returns false when the install failed; the project is then not marked as installed */
+	public static async installPackages(verbose: boolean = false): Promise<boolean> {
 		const config = ProjectConfig.localConfig();
 		if (!config.packagesInstalled) {
 			let command: string;
@@ -125,16 +126,18 @@ export class PackageManager {
 				if (error.status === 3221225786 || (error.status ?? 0) > 128) {
 					// drop process on user interrupt
 					process.exit();
-					return; // just for tests
+					return false; // just for tests
 				}
 				Util.log(`Error installing ${managerCommand} packages.`);
 				if (verbose) {
 					Util.log(error.message);
 				}
+				return false;
 			}
 			config.packagesInstalled = true;
 			ProjectConfig.setConfig(config);
 		}
+		return true;
 	}
 
 	public static removePackage(packageName: string, verbose: boolean = false): boolean {
@@ -190,7 +193,7 @@ export class PackageManager {
 		if (packageJSON.dependencies[packName] || this.installQueue.find(x => x.packageName === packName)) {
 			return;
 		}
-		packageJSON.dependencies[packName] = version;
+		packageJSON.dependencies[packName] = version || "*";
 		this.fs.writeFile(this.jsonPath, Util.formatPackageJson(packageJSON));
 		// B.P. Temporarily (hopefully) skip creating install child processes for new projects
 		// since npm have removed the ability to add a single package and now `npm i <pkg>`

@@ -1,5 +1,6 @@
 import { App, BaseTemplate, Config, ControlExtraConfigType, FS_TOKEN, GoogleAnalytics, InquirerWrapper, PackageManager, ProjectConfig,
 	ProjectLibrary, ProjectTemplate, Template, TEMPLATE_MANAGER, Util } from "@igniteui/cli-core";
+const os = require("os"); // the module itself: a namespace import cannot be spied on
 import * as path from "path";
 import { default as add } from "../../packages/cli/lib/commands/add";
 import * as aiConfig from "../../packages/cli/lib/commands/ai-config";
@@ -103,6 +104,8 @@ describe("Unit - PromptSession", () => {
 
 	beforeEach(() => {
 		spyOn(aiConfig, "configure");
+		// a registry of the developer's own global configuration would add a choice to the wizard
+		spyOn(os, "homedir").and.returnValue(path.join(os.tmpdir(), "igniteui-cli-no-home"));
 	});
 
 	// TODO: most of the tests use same setup - move the setup to beforeAll call
@@ -620,7 +623,7 @@ describe("Unit - PromptSession", () => {
 		spyOn(Util, "directoryExists").and.returnValue(false);
 		spyOn(add, "addTemplate").and.returnValue(Promise.resolve(true));
 		spyOn(PackageManager, "flushQueue").and.returnValue(Promise.resolve());
-		spyOn(PackageManager, "installPackages").and.returnValue(Promise.resolve());
+		spyOn(PackageManager, "installPackages").and.returnValue(Promise.resolve(true));
 		spyOn(start, "start").and.returnValue(Promise.resolve());
 
 		spyOn(InquirerWrapper, "select").and.returnValues(
@@ -814,7 +817,7 @@ describe("Unit - PromptSession", () => {
 		spyOn(Util, "directoryExists").and.returnValue(false);
 		spyOn(add, "addTemplate").and.returnValue(Promise.resolve(true));
 		spyOn(PackageManager, "flushQueue").and.returnValue(Promise.resolve());
-		spyOn(PackageManager, "installPackages").and.returnValue(Promise.resolve());
+		spyOn(PackageManager, "installPackages").and.returnValue(Promise.resolve(true));
 		//spyOn(start, "start").and.returnValue(Promise.resolve({port: 3333 }));
 		spyOn(start, "start").and.returnValue(Promise.resolve());
 
@@ -894,7 +897,7 @@ describe("Unit - PromptSession", () => {
 			Promise.resolve("Complete and Install packages"),
 		);
 		spyOn(PackageManager, "flushQueue").and.returnValue(Promise.resolve());
-		spyOn(PackageManager, "installPackages").and.returnValue(Promise.resolve());
+		spyOn(PackageManager, "installPackages").and.returnValue(Promise.resolve(true));
 		spyOn(start, "start");
 
 		await mockSession.chooseActionLoop(mockProjectLibrary);

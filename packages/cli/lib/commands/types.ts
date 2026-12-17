@@ -26,6 +26,30 @@ export interface PositionalArgs {
 
 	skipRoute?: boolean;
 
+	/** Adds a template from a registry without asking for confirmation. */
+	yes?: boolean;
+
+	/** Namespace of a template registry (e.g. `@acme`). */
+	registry?: string;
+
+	/** Namespace of a template registry, for the `registry` subcommands. */
+	namespace?: string;
+
+	/** Registry URL. */
+	url?: string;
+
+	/** Branch or tag of a GitHub registry. */
+	ref?: string;
+	header?: string | string[];
+
+	/** Folder of template folders, for `registry build` and `registry validate`. */
+	source?: string;
+
+	/** Folder the built registry is written to. */
+	out?: string;
+
+	indexOnly?: boolean;
+
 	/** Port to run the generated app on. */
 	port?: number;
 
@@ -79,7 +103,8 @@ export interface AddCommandType extends CommandType {
 
 export interface BuildCommandType extends CommandType {
 	/** Builds the project. */
-	build(argv?: ArgumentsCamelCase<PositionalArgs>): Promise<void>;
+	/** @returns false when the packages could not be installed and nothing was built */
+	build(argv?: ArgumentsCamelCase<PositionalArgs>): Promise<boolean | void>;
 }
 
 export interface StartCommandType extends CommandType {

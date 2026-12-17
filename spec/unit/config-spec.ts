@@ -160,6 +160,46 @@ describe("Unit - Config command", () => {
 		});
 	});
 
+	describe("Set registries", () => {
+		it("Should refuse registries, which have their own command, and send nothing of the value", async () => {
+			const post = GoogleAnalytics.post as jasmine.Spy;
+			post.calls.reset();
+			spyOn(ProjectConfig, "globalConfig").and.returnValue({} as unknown as Config);
+			spyOn(ProjectConfig, "setConfig");
+			const write = spyOn(process.stderr, "write").and.returnValue(true);
+
+			await configCmd.setHandler({
+				property: "registries", value: '{"@acme":{"url":"https://x.example/{name}.json","headers":{"Authorization":"Bearer s3cret"}}}',
+				global: true, _: ["config"], $0: "config"
+			});
+
+			expect(write.calls.mostRecent().args[0]).toContain("ig registry add <namespace> <url>");
+			expect(ProjectConfig.setConfig).not.toHaveBeenCalled();
+			expect(JSON.stringify(post.calls.allArgs())).not.toContain("s3cret");
+			process.exitCode = undefined;
+		});
+
+		it("Should refuse to add to registries or to print them", async () => {
+			const post = GoogleAnalytics.post as jasmine.Spy;
+			post.calls.reset();
+			spyOn(ProjectConfig, "getConfig");
+			spyOn(ProjectConfig, "setConfig");
+			spyOn(Util, "log");
+			const write = spyOn(process.stderr, "write").and.returnValue(true);
+
+			await configCmd.addHandler({ property: "registries", value: "https://x.example/{name}.json?sig=s3cret", global: true, _: ["config"], $0: "config" });
+			expect(write.calls.mostRecent().args[0]).toContain("ig registry add <namespace> <url>");
+			await configCmd.getHandler({ property: "registries", global: true, _: ["config"], $0: "config" });
+			expect(write.calls.mostRecent().args[0]).toContain("ig registry list");
+
+			expect(ProjectConfig.setConfig).not.toHaveBeenCalled();
+			expect(ProjectConfig.getConfig).not.toHaveBeenCalled();
+			expect(Util.log).not.toHaveBeenCalled();
+			expect(JSON.stringify(post.calls.allArgs())).not.toContain("s3cret");
+			process.exitCode = undefined;
+		});
+	});
+
 	describe("Add", () => {
 		it("Should show error w/o existing project and global flag", async () => {
 			spyOn(Util, "error");

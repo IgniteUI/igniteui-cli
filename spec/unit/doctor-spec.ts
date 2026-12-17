@@ -1,3 +1,4 @@
+/* eslint-disable no-template-curly-in-string */
 import { App, FS_TOKEN, GoogleAnalytics, IFileSystem, ProjectConfig, TEMPLATE_MANAGER, Util } from "@igniteui/cli-core";
 import * as cli from "../../packages/cli/lib/cli";
 import { default as doc } from "../../packages/cli/lib/commands/doc";
@@ -14,10 +15,14 @@ import {
 	checkAngularMajor, checkConfig, checkInstalledPackages, checkMixedPackages, checkPackageJson, checkPackageVersions,
 	projectChecks
 } from "../../packages/cli/lib/doctor/project";
+import { registryChecks } from "../../packages/cli/lib/doctor/registries";
 import { formatJson, formatText } from "../../packages/cli/lib/doctor/report";
 import { CheckResult, DoctorContext } from "../../packages/cli/lib/doctor/types";
 import { satisfies, shell } from "../../packages/cli/lib/doctor/util";
+import * as fs from "fs";
 import * as path from "path";
+
+const os = require("os");
 
 const CLI_DIR = path.resolve(__dirname, "../../packages/cli");
 
@@ -408,6 +413,173 @@ describe("Unit - Doctor", () => {
 		});
 	});
 
+	describe("template registries", () => {
+		const REGISTRY_URL = "https://templates.example/r/{name}.json";
+		const INDEX_URL = "https://templates.example/r/registry.json";
+		const variables = ["GH_TOKEN", "GITHUB_TOKEN", "ACME_TOKEN", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NODE_USE_ENV_PROXY"];
+		const index = (count: number) => () => new Response(JSON.stringify({
+			items: Array.from({ length: count }, (_x, i) => ({ id: `item-${i}`, framework: "react", projectType: "igr-ts" }))
+		}));
+		let saved: { [name: string]: string | undefined };
+		let home: string;
+		let routes: { [url: string]: () => Response };
+		let fetchSpy: jasmine.Spy;
+
+		const configure = (local: object, global?: object) => {
+			spyOn(ProjectConfig, "localConfig").and.returnValue({ registries: local } as never);
+			if (global) {
+				fs.writeFileSync(path.join(home, "ignite-ui-cli.json"), JSON.stringify({ registries: global }));
+			}
+		};
+		const sentHeaders = () => fetchSpy.calls.all().flatMap(call => Object.keys(call.args[1]?.headers ?? {}));
+
+		beforeEach(() => {
+			saved = {};
+			for (const name of variables) {
+				saved[name] = process.env[name];
+				delete process.env[name];
+			}
+			home = fs.mkdtempSync(path.join(os.tmpdir(), "ig-doctor-home-"));
+			spyOn(os, "homedir").and.returnValue(home);
+			routes = {};
+			fetchSpy = spyOn(globalThis, "fetch").and.callFake(async (url: any) => routes[url] ? routes[url]() : new Response("", { status: 404 }));
+		});
+		afterEach(() => {
+			for (const name of variables) {
+				if (saved[name] === undefined) {
+					delete process.env[name];
+				} else {
+					process.env[name] = saved[name];
+				}
+			}
+			fs.rmSync(home, { recursive: true, force: true });
+		});
+
+		it("skips when no registry is configured or the config cannot be read", async () => {
+			const localConfig = spyOn(ProjectConfig, "localConfig").and.returnValue({} as never);
+			expect(await registryChecks(context())).toEqual([jasmine.objectContaining({ id: "registries", status: "skip" })]);
+
+			localConfig.and.throwError("The ignite-ui-cli.json file is not parsed correctly.");
+			expect(await registryChecks(context())).toEqual([jasmine.objectContaining({ id: "registries", status: "skip" })]);
+			expect(fetchSpy).not.toHaveBeenCalled();
+		});
+
+		it("reads the index of every registry and sends no header or token", async () => {
+			process.env.ACME_TOKEN = "t0p-s3cret";
+			process.env.GH_TOKEN = "gh-s3cret";
+			configure(
+				{ "@team": { url: "github:acme/ig-templates", ref: "v2" } },
+				{ "@acme": { url: REGISTRY_URL, headers: { "Authorization": "Bearer ${ACME_TOKEN}", "X-Team": "ui-s3cret" } } }
+			);
+			routes[INDEX_URL] = index(3);
+			routes["https://raw.githubusercontent.com/acme/ig-templates/v2/registry.json"] = index(1);
+
+			const results = await registryChecks(context());
+
+			expect(results).toEqual([
+				{ id: "registry-@acme", group: "Template registries", status: "ok", detail: `@acme: 3 templates at ${REGISTRY_URL}` },
+				{
+					id: "registry-@team", group: "Template registries", status: "ok",
+					detail: "@team: 1 template at https://github.com/acme/ig-templates at v2"
+				}
+			]);
+			expect(fetchSpy.calls.all().map(call => call.args[0]).sort())
+				.toEqual(["https://raw.githubusercontent.com/acme/ig-templates/v2/registry.json", INDEX_URL]);
+			expect([...new Set(sentHeaders())].sort()).toEqual(["Accept", "User-Agent"]);
+			expect(JSON.stringify(results)).not.toContain("s3cret");
+		});
+
+		it("takes an answer that asks for a login as reachable", async () => {
+			process.env.GITHUB_TOKEN = "gh-s3cret";
+			configure({
+				"@closed": "https://closed.example/{name}.json",
+				"@denied": "https://denied.example/{name}.json",
+				"@private": "github:acme/private-templates"
+			});
+			routes["https://closed.example/registry.json"] = () => new Response("", { status: 401 });
+			routes["https://denied.example/registry.json"] = () => new Response("", { status: 403 });
+
+			const results = await registryChecks(context());
+
+			expect(results.map(x => x.status)).toEqual(["ok", "ok", "ok"]);
+			for (const result of results) {
+				expect(result.detail).toContain("is reachable, authentication not checked");
+			}
+		});
+
+		it("fails for a registry that is missing, broken or out of reach", async () => {
+			configure({
+				"@missing": "https://missing.example/{name}.json",
+				"@broken": "https://broken.example/{name}.json",
+				"@down": "https://down.example/{name}.json",
+				"@public": "github:acme/no-such-repository"
+			});
+			routes["https://broken.example/registry.json"] = () => new Response("<html>");
+			routes["https://down.example/registry.json"] = () => { throw new Error("getaddrinfo ENOTFOUND down.example"); };
+
+			const results = await registryChecks(context());
+
+			expect(results.map(x => [x.id, x.status])).toEqual([
+				["registry-@missing", "fail"], ["registry-@broken", "fail"], ["registry-@down", "fail"], ["registry-@public", "fail"]
+			]);
+			expect(results[0].detail).toContain("@missing: Not found: https://missing.example/registry.json");
+			expect(results[0].fix).toContain("ig registry validate @missing");
+			expect(results[2].detail).toContain("Could not reach down.example");
+			expect(results[2].fix).toContain("network connection");
+		});
+
+		it("reports entries that cannot be used without a request", async () => {
+			configure(
+				{
+					"@plain": "http://templates.example/{name}.json",
+					"@leak": { url: REGISTRY_URL, headers: { "X-Leak": "s3cret-value" } }
+				},
+				{ "@odd": { url: 5 }, "@acme": { url: REGISTRY_URL, headers: { "Authorization": "Bearer ${ACME_TOKEN} ${ACME_TOKEN}", "X-Team": "${TEAM_NOT_SET}" } } }
+			);
+
+			const results = await registryChecks(context({ offline: true }));
+
+			expect(results.map(x => [x.id, x.status])).toEqual([
+				["registry-@odd", "fail"], ["registry-@acme-headers", "warn"], ["registry-@acme", "skip"],
+				["registry-@plain", "fail"], ["registry-@leak", "fail"]
+			]);
+			expect(results[0].fix).toBe("Run: ig registry add @odd <url> --global");
+			expect(results[1].detail).toBe("@acme: the environment variables ACME_TOKEN, TEAM_NOT_SET of its headers are not set");
+			expect(results[2].detail).toContain("not checked: --offline");
+			expect(results[3].fix).toBe("Run: ig registry add @plain <url>");
+			expect(results[4].detail).toContain(`"headers" in the project's configuration are not read`);
+			expect(results[4].fix).toContain("ig registry add @leak <url> --global --header");
+			expect(JSON.stringify(results)).not.toContain("s3cret");
+			expect(fetchSpy).not.toHaveBeenCalled();
+		});
+
+		it("says whether a proxy of the environment is in effect", async () => {
+			const http = require("http");
+			configure({ "@acme": REGISTRY_URL });
+			routes[INDEX_URL] = index(1);
+			process.env.HTTPS_PROXY = "http://127.0.0.1:9";
+			const original = http.setGlobalProxyFromEnv;
+			try {
+				http.setGlobalProxyFromEnv = jasmine.createSpy("setGlobalProxyFromEnv").and.returnValue(() => undefined);
+				expect(await registryChecks(context()))
+					.toContain(jasmine.objectContaining({ id: "registry-proxy", status: "ok" }));
+
+				http.setGlobalProxyFromEnv = undefined;
+				expect(await registryChecks(context())).toContain(jasmine.objectContaining({
+					id: "registry-proxy", status: "warn", fix: "Set NODE_USE_ENV_PROXY=1, or update Node.js to 24.14 or newer"
+				}));
+
+				process.env.NODE_USE_ENV_PROXY = "1";
+				expect(await registryChecks(context()))
+					.toContain(jasmine.objectContaining({ id: "registry-proxy", status: "ok" }));
+
+				expect((await registryChecks(context({ offline: true }))).some(x => x.id === "registry-proxy")).toBeFalse();
+			} finally {
+				http.setGlobalProxyFromEnv = original;
+			}
+		});
+	});
+
 	describe("shell", () => {
 		it("returns the output of a command, or null when it fails", async () => {
 			expect(await shell.run("node --version")).toBe(process.version);
@@ -679,6 +851,7 @@ describe("Unit - Doctor", () => {
 			const ids = async (overrides: Partial<DoctorContext>) => (await aiChecks(context(overrides))).map(x => x.id);
 			expect(await ids({ inProject: false })).toEqual(["mcp-server", "ai-project"]);
 			expect(await ids({ framework: "jquery" })).toEqual(["mcp-server", "ai-project"]);
+			expect(await ids({ framework: "custom" as never })).toEqual(["mcp-server", "ai-project"]);
 			expect(await ids({})).toEqual(["mcp-server", "mcp-config", "ai-instructions", "ai-skills"]);
 		});
 		it("fails when the bundled server is missing", async () => {

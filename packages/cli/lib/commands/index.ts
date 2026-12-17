@@ -8,6 +8,7 @@ export { default as generate } from "./generate";
 export { default as list } from "./list";
 export { default as mcp } from "./mcp";
 export { default as newCommand } from "./new";
+export { default as registry } from "./registry";
 export { default as start } from "./start";
 export { default as test } from "./test";
 export { default as upgrade } from "./upgrade";

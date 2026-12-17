@@ -54,6 +54,10 @@ const command: UpgradeCommandType = {
 			case "jquery":
 				Util.log("Upgrading packages for jQuery projects is currently not supported!");
 				return;
+			case "custom":
+				Util.log("This command moves a project to the licensed Ignite UI packages. " +
+					"It does not apply to a project created from a template registry for another framework.");
+				return;
 			case "angular":
 			case "react":
 			case "webcomponents":

@@ -262,7 +262,7 @@ describe("Unit - Package Manager", () => {
 			throw err;
 		});
 		spyOn(ProjectConfig, "setConfig");
-		await PackageManager.installPackages(true);
+		expect(await PackageManager.installPackages(true)).toBeFalse();
 		expect(ProjectConfig.localConfig).toHaveBeenCalledTimes(1);
 		expect(Util.log).toHaveBeenCalledTimes(3);
 		expect(Util.log).toHaveBeenCalledWith(`Installing npm packages`);
@@ -270,8 +270,8 @@ describe("Unit - Package Manager", () => {
 		expect(Util.log).toHaveBeenCalledWith(`Example`);
 		expect(Util.execSync).toHaveBeenCalledWith(`npm install --quiet`,
 			{ stdio: ["ignore", "ignore", "pipe"], killSignal: "SIGINT" });
-		mockProjectConfig.packagesInstalled = true;
-		expect(ProjectConfig.setConfig).toHaveBeenCalledWith(mockProjectConfig);
+		expect(mockProjectConfig.packagesInstalled).toBeFalse();
+		expect(ProjectConfig.setConfig).not.toHaveBeenCalled();
 	});
 	it("Should run installPackages properly without error code", async () => {
 		spyOn(Util, "childStdin").and.returnValue("ignore");
@@ -375,6 +375,7 @@ describe("Unit - Package Manager", () => {
 		const execSpy = spyOn(child_process, "exec");
 		PackageManager.queuePackage("test-pack");
 		expect(Util.log).toHaveBeenCalledTimes(0);
+		expect(mockFs.writeFile).toHaveBeenCalledWith(jasmine.any(String), jasmine.stringMatching(/"test-pack": "\*"/));
 		expect(child_process.exec).toHaveBeenCalledTimes(1);
 		expect(child_process.exec).toHaveBeenCalledWith(
 			`npm install test-pack --quiet --no-save`, {}, jasmine.any(Function));

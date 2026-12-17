@@ -102,7 +102,7 @@ describe("Wizard (ig new, interactive)", () => {
 		spyOn(console, "error");
 		spyOn(GoogleAnalytics, "post");
 		spyOn(ProjectConfig, "globalConfig").and.returnValue({} as Config);
-		spyOn(PackageManager, "installPackages").and.returnValue(Promise.resolve());
+		spyOn(PackageManager, "installPackages").and.returnValue(Promise.resolve(true));
 		spyOn(PackageManager, "flushQueue").and.returnValue(Promise.resolve() as any);
 		spyOn(Util, "gitInit");
 		spyOn(Util, "canPrompt").and.returnValue(true);

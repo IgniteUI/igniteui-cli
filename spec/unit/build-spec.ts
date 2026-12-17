@@ -18,7 +18,7 @@ describe("Unit - Build command", () => {
 		spyOn(Util, "isDirectory").and.callFake((directory: string) => fs.statSync(directory).isDirectory());
 		spyOn(ProjectConfig, "hasLocalConfig").and.returnValue(true);
 		spyOn(PackageManager, "ensureIgniteUISource").and.returnValue(Promise.resolve());
-		spyOn(PackageManager, "installPackages").and.returnValue(Promise.resolve());
+		spyOn(PackageManager, "installPackages").and.returnValue(Promise.resolve(true));
 
 		App.container.set(TEMPLATE_MANAGER, jasmine.createSpyObj("TemplateManager", ["getProjectLibrary"]));
 	});

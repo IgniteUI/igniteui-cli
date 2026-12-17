@@ -109,7 +109,7 @@ describe("Unit - IgniteUIForWebComponentsTemplate", () => {
 			expect(options.parentName).toBe("app");
 			expect(options.parentRoutingModulePath).toBe(routesPath);
 			expect(addRouteSpy).toHaveBeenCalledOnceWith(
-				{ path: "my-component", identifierName: "app-my-component", name: "My Component" }, false);
+				{ path: "my-component", identifierName: "app-my-component", name: "My Component", modulePath: "./my-component/my-component" }, false);
 			expect(finalizeSpy).toHaveBeenCalledTimes(1);
 		});
 
@@ -117,7 +117,7 @@ describe("Unit - IgniteUIForWebComponentsTemplate", () => {
 			template.registerInProject("", "My Component", { parentName: "app", parentRoutingModulePath: routesPath });
 
 			expect(addRouteSpy).toHaveBeenCalledOnceWith(
-				{ path: "my-component", identifierName: "app-my-component", name: "My Component" }, false);
+				{ path: "my-component", identifierName: "app-my-component", name: "My Component", modulePath: "./my-component/my-component" }, false);
 			expect(addChildRouteSpy).not.toHaveBeenCalled();
 			expect(finalizeSpy).toHaveBeenCalledTimes(1);
 		});
@@ -158,7 +158,7 @@ describe("Unit - IgniteUIForWebComponentsTemplate", () => {
 			expect(addRouteSpy).toHaveBeenCalledTimes(2);
 			expect(addRouteSpy.calls.argsFor(0)).toEqual([{ path: "", redirectTo: "app-my-component", name: "My Component" }]);
 			expect(addRouteSpy.calls.argsFor(1)).toEqual(
-				[{ path: "my-component", identifierName: "app-my-component", name: "My Component" }, false]);
+				[{ path: "my-component", identifierName: "app-my-component", name: "My Component", modulePath: "./my-component/my-component" }, false]);
 			expect(addChildRouteSpy).not.toHaveBeenCalled();
 		});
 

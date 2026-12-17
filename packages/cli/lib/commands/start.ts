@@ -3,20 +3,22 @@ import { ExecSyncOptions } from "child_process";
 import * as path from "path";
 import * as resolve from "resolve";
 import { default as build } from "./build";
+import { CUSTOM_FRAMEWORK, projectScripts } from "../templates/CustomTemplate";
 import { PositionalArgs, StartCommandType } from "./types";
 import { ArgumentsCamelCase } from "yargs";
 
-const execSyncNpmStart = (port: number, options: ExecSyncOptions): void => {
+const execSyncNpmStart = (port: number, options: ExecSyncOptions, script = "start"): void => {
+	const run = script === "start" ? "npm start" : `npm run ${script}`;
 	if (port) {
 		// Validate port is a number to prevent command injection
 		if (!Number.isInteger(port) || port < 0 || port > 65535) {
 			Util.error(`Invalid port number: ${port}`, "red");
 			return;
 		}
-		Util.execSync(`npm start -- --port=${port}`, options);
+		Util.execSync(`${run} -- --port=${port}`, options);
 		return;
 	}
-	Util.execSync(`npm start`, options);
+	Util.execSync(run, options);
 };
 
 const command: StartCommandType = {
@@ -45,7 +47,9 @@ const command: StartCommandType = {
 		}
 
 		//build
-		await build.build();
+		if (await build.build() === false) {
+			return;
+		}
 
 		const config = ProjectConfig.getConfig();
 		const framework = config.project.framework;
@@ -58,7 +62,8 @@ const command: StartCommandType = {
 			t: "event",
 			ec: "$ig start",
 			cd1: framework,
-			cd2: projectType,
+			// the project type of a custom project is a label of its registry
+			cd2: framework === CUSTOM_FRAMEWORK ? undefined : projectType,
 			cd11: !!config.skipGit,
 			cd14: config.project.theme
 		});
@@ -85,6 +90,17 @@ const command: StartCommandType = {
 			case "webcomponents":
 				execSyncNpmStart(port, options);
 				break;
+			case CUSTOM_FRAMEWORK: {
+				// the CLI knows nothing of the project's tooling: it runs the script the project names
+				const script = ["dev", "start"].find(x => typeof projectScripts()[x] === "string");
+				if (!script) {
+					Util.error(`The project's package.json has no "dev" or "start" script to run.`, "red");
+					process.exitCode = 1;
+					break;
+				}
+				execSyncNpmStart(Number(argv.port), options, script);
+				break;
+			}
 			default:
 				break;
 		}

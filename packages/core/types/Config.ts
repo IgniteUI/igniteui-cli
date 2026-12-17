@@ -55,6 +55,15 @@ export interface Config {
 		/** Temp */
 		igniteuiSource: string;
 
+		/**
+		 * Templates added from a registry, as `@namespace/id`, with the version that was added, the name it was
+		 * added under and the folder given with that name
+		 */
+		registryItems?: Array<{ id: string; version: string; name: string; folder?: string }>;
+
+		/** The project template of a registry the project was created from, as `@namespace/id`, with its version */
+		registryProject?: { id: string; version: string };
+
 		[key: string]: any;
 	};
 	build: {
@@ -77,6 +86,15 @@ export interface Config {
 
 	/** An array of paths to read custom templates from */
 	customTemplates: string[];
+
+	/**
+	 * Template registries by namespace (e.g. `@acme`), used as `ig add @acme/<template> <name>`.
+	 * A value is an HTTPS URL with a `{name}` placeholder, `github:owner/repository`,
+	 * or an object with such a `url` and, for GitHub, the `ref` (branch or tag) to read.
+	 * `headers` for a private registry are read from the global configuration only;
+	 * `${NAME}` in a value is replaced with that environment variable.
+	 */
+	registries?: { [namespace: string]: string | { url: string; ref?: string; headers?: { [name: string]: string } } };
 
 	/** Infragistics package registry Url */
 	igPackageRegistry: string;

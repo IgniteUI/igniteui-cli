@@ -12,6 +12,7 @@ import {
 	list,
 	mcp,
 	newCommand,
+	registry,
 	start,
 	test,
 	upgrade,
@@ -37,7 +38,7 @@ export async function run(args: string | string[]) {
 	newCommand.addChoices(templateManager.getFrameworkIds());
 
 	const registeredCommands: CommandType[] = [
-		newCommand, add, build, start, generate, config, doc, test, list, upgrade, mcp, aiConfig, doctor
+		newCommand, add, build, start, generate, config, doc, test, list, upgrade, mcp, aiConfig, doctor, registry
 	];
 
 	const yargsModule = args ? yargs(args) : yargs;

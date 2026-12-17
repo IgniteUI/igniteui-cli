@@ -83,7 +83,12 @@ export abstract class BaseTemplateManager {
 	}
 
 	public updateProjectConfiguration(template: Template) {
-		const config = ProjectConfig.getConfig();
+		// the project's own file: the merged config would copy global values into it, a registry's headers among them
+		const config = ProjectConfig.localConfig();
+		if (!config.project) {
+			return;
+		}
+		config.project.components ??= [];
 
 		// add each separately to avoid duplicates:
 		for (const element of template.dependencies) {
@@ -102,6 +107,15 @@ export abstract class BaseTemplateManager {
 	 * @returns null if no proper file is found
 	 */
 	protected abstract loadFromConfig(filePath: string): Template | null;
+
+	/**
+	 * Loads a template that `writeRegistryItemToCache` wrote. It is not added to a project library.
+	 * @param templateDir Folder with the item's template.json and files
+	 * @returns null when the manager can't load registry templates or the item's framework is not supported
+	 */
+	public loadRegistryTemplate(_templateDir: string): Template | null {
+		return null;
+	}
 
 	/** Read config and load custom templates based on type */
 	private loadExternalTemplates() {

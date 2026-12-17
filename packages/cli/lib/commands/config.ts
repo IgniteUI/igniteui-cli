@@ -1,6 +1,15 @@
 import { Config, GoogleAnalytics, ProjectConfig, Util } from "@igniteui/cli-core";
 import { ConfigCommandType } from "./types";
 
+/**
+ * Registries have their own command. The values of this one are printed and sent to analytics as they are,
+ * and a registry can have a secret in a header or in its address.
+ */
+function refuseRegistries(message = "Registries are set with: ig registry add <namespace> <url>"): void {
+	process.stderr.write(Util.color(message, "red") + "\n");
+	process.exitCode = 1;
+}
+
 const command: ConfigCommandType = {
 	command: "config",
 	describe: "Gets, sets or adds a configuration property (see subcommands)",
@@ -62,6 +71,9 @@ const command: ConfigCommandType = {
 			cd: "Config"
 		});
 
+		if (argv.property === "registries") {
+			return refuseRegistries("Registries are listed, without their secrets, with: ig registry list");
+		}
 		if (!argv.global && !ProjectConfig.hasLocalConfig()) {
 			Util.error("No configuration file found in this folder!", "red");
 			return;
@@ -101,6 +113,9 @@ const command: ConfigCommandType = {
 			config = ProjectConfig.localConfig();
 		}
 
+		if (argv.property === "registries") {
+			return refuseRegistries();
+		}
 		const validationResult = ProjectConfig.validateProperty(argv.property!, argv.value as string);
 		if (!validationResult.valid) {
 			Util.error(validationResult.message!, "red");
@@ -129,6 +144,9 @@ const command: ConfigCommandType = {
 			});
 		}
 
+		if (argv.property === "registries") {
+			return refuseRegistries();
+		}
 		let config: Config & { [key: string]: any };
 
 		if (argv.global) {

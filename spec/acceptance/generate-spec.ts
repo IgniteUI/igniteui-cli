@@ -71,7 +71,8 @@ describe("Generate command", () => {
 			listInCustomTemplates: true,
 			name: "custom-template",
 			packages: [],
-			projectType: "js"
+			projectType: "js",
+			version: "1.0.0"
 		};
 		expect(expectedTemplate).toEqual(actualTemplate);
 
@@ -128,7 +129,8 @@ describe("Generate command", () => {
 			listInCustomTemplates: true,
 			name: "angular",
 			packages: [],
-			projectType: "igx-ts"
+			projectType: "igx-ts",
+			version: "1.0.0"
 		};
 		expect(expectedTemplate).toEqual(actualTemplate);
 
@@ -170,7 +172,8 @@ describe("Generate command", () => {
 			listInCustomTemplates: true,
 			name: "react",
 			packages: [],
-			projectType: "igr-ts"
+			projectType: "igr-ts",
+			version: "1.0.0"
 		};
 		expect(expectedTemplate).toEqual(actualTemplate);
 

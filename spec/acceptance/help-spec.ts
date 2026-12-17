@@ -31,6 +31,7 @@ describe("Help command", () => {
 		ig mcp                    Starts the Ignite UI MCP server for AI assistant integration
 		ig ai-config              Configures Ignite UI AI tooling (MCP servers, AI coding skills and instructions)
 		ig doctor                 Checks the environment and the current project for common problems
+		ig registry               Manages the template registries used by ig add (see subcommands)
 
 	  Options:
 		-v, --version  Show current Ignite UI CLI version                    [boolean]
@@ -75,7 +76,10 @@ describe("Help command", () => {
 																				[boolean]
 				--skip-install, --si  Do not install packages after scaffolding (Angular
 											projects install them anyway: \`ng add\` needs them)  [boolean]
-				--template            Project template                            [string]
+				--template            Project template, or one of a template registry as
+				                      @namespace/template                         [string]
+				-y, --yes             Create a project from a registry, and install its
+				                      packages, without asking for confirmation  [boolean]
 				--agents              AI agents/tools to generate configuration files for
 					[array] [choices: "generic", "claude", "copilot", "antigravity", "cursor", "codex",
 											"windsurf", "gemini", "junie", "none"]

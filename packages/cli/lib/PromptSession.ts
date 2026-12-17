@@ -1,7 +1,8 @@
 import {
-	BasePromptSession, Framework, InquirerWrapper, PackageManager,
+	BasePromptSession, Framework, getConfiguredRegistries, InquirerWrapper, PackageManager,
 	ProjectLibrary, PromptTaskContext, Task, Util
 } from "@igniteui/cli-core";
+import { createRegistryProject, listRegistryProjects } from "./commands/new-registry";
 import { default as add } from "./commands/add";
 import { configure as aiConfigure } from "./commands/ai-config";
 import { default as start } from "./commands/start";
@@ -27,6 +28,24 @@ export class PromptSession extends BasePromptSession {
 			Util.log("Read more at: https://www.infragistics.com/products/ignite-ui-angular/angular/components/general/cli-overview", "yellow");
 		}
 		return result;
+	}
+
+	protected override registryProjectsChoice(): string | undefined {
+		return getConfiguredRegistries("global").length ? "From a template registry" : undefined;
+	}
+
+	protected override async createProjectFromRegistry(projectName: string): Promise<void> {
+		const projects = await listRegistryProjects();
+		if (!projects.length) {
+			Util.log("The configured registries have no project templates.");
+			return;
+		}
+		const choices = projects.map(x => ({ name: `${x.id}  ${x.name}`, value: x.id, description: x.description }));
+		const template = projects.length === 1 ? projects[0].id : await InquirerWrapper.select({
+			message: "Choose a project template:",
+			choices
+		});
+		await createRegistryProject({ template, name: projectName });
 	}
 
 	protected override async complete() {
