@@ -2,7 +2,7 @@
 
 AI skills for maintaining the Ignite UI CLI's **project and component templates** and the **MCP server's tools**: what each one does, how they fit together, and how to maintain them.
 
-Each procedure is written once, as a skill in `.agents/skills/` ([Agent Skills](https://agentskills.io/specification) format), which VS Code Copilot discovers automatically: you run a workflow by asking for the task, and Copilot loads the matching skill. There are no custom agent files. Shared conventions, including the rules every workflow follows, are in [`AGENTS.md`](../AGENTS.md).
+Each procedure is written once, as a skill in `.agents/skills/` ([Agent Skills](https://agentskills.io/specification) format): you run a workflow by asking for the task, and the assistant loads the matching skill. Copilot CLI, Copilot cloud agent and VS Code Local sessions find them there; Claude Code looks only in `.claude/skills/`, where `scripts/sync-agents.mjs` generates a pointer for each (see [Maintenance Notes](#maintenance-notes)). There are no custom agent files. Shared conventions, including the rules every workflow follows, are in [`AGENTS.md`](../AGENTS.md).
 
 ---
 
@@ -62,7 +62,7 @@ Each workflow runs on its own and does not call the others. You chain them.
 | Add an MCP tool | "add an MCP tool that returns a component's theming variables" |
 | Change an MCP tool | "let get_doc accept several doc names in one call" |
 
-Copilot picks the skill from its description. To be explicit, or in any other assistant, name the file: "Follow `.agents/skills/igniteui-cli-changelog/SKILL.md`: draft 15.9.0, 2026-10-15".
+The assistant picks the skill from its description. To be explicit, invoke it by name in Claude Code (`/igniteui-cli-changelog draft 15.9.0, 2026-10-15`), or, in any assistant, name the file: "Follow `.agents/skills/igniteui-cli-changelog/SKILL.md`: draft 15.9.0, 2026-10-15".
 
 **Keeping the session small.** The update and template workflows produce long build and smoke output. Start a fresh session per workflow.
 
@@ -72,17 +72,33 @@ Copilot picks the skill from its description. To be explicit, or in any other as
 
 ```text
 AGENTS.md                              ← shared conventions, incl. the rules for maintenance workflows
+CLAUDE.md                              ← imports AGENTS.md (`@AGENTS.md`) for Claude Code
 .agents/
   README.md                            ← this guide
-  skills/<name>/SKILL.md               ← every procedure and reference; discovered by Copilot
+  skills/<name>/SKILL.md               ← every procedure and reference (the source to edit)
   skills/<name>/scripts/               ← helper scripts a skill runs
+.claude/
+  settings.json                        ← Claude Code permission rules (see Permissions)
+  skills/<name>/SKILL.md               ← Claude Code pointer skills, generated from .agents/skills/ (do not edit)
+scripts/sync-agents.mjs                ← writes the pointer skills; CI runs it with --check
 ```
 
 ---
 
 ## Permissions
 
-Every limit on the workflows (the git rules, the "Maintenance Workflows" rules in `AGENTS.md`, each workflow's "Limits") is an instruction the assistant follows, not a technical restriction. Review the diff before you commit or merge the agent's pull request; branch protection on `master` is what actually keeps a cloud agent off it.
+Every limit on the workflows (the git rules, the "Maintenance Workflows" rules in `AGENTS.md`, each workflow's "Limits") is an instruction the assistant follows, except for the parts Claude Code enforces below. Review the diff before you commit or merge the agent's pull request; branch protection on `master` is what actually keeps a cloud agent off it.
+
+### Claude Code
+
+`.claude/settings.json` holds the shared rules; personal settings go in `.claude/settings.local.json` (gitignored). Claude Code loads the shared file only from the folder a session starts in, so start it at the repository root: a session started in a subfolder (such as `packages/igniteui-mcp/igniteui-doc-mcp`) still finds the skills but runs without these rules.
+
+- **Ask** before editing the repository's own manifests and lockfiles (root and `packages/*/package.json`, the MCP server's `package.json` and `server.json`, any `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` or `pnpm-lock.yaml`), `lerna.json` or `scripts/versionScript.ts`.
+- **Ask** before `npm install`/`npm i`/`npm add` (with or without a package; `install` also after options, as in `npm --prefix <dir> install`), `npm uninstall`/`npm un`/`npm rm`/`npm remove`, `npm update`/`npm up`/`npm upgrade`, `npm dedupe`, `npm audit fix`, `npm pkg set`, `npm pkg delete`, `ng add`, `ng update`, `lerna`, `npm run release`, `npm run version`, `npm version` and `npm publish`. Each command has a `Bash(...)` and a `PowerShell(...)` rule, because a `Bash` rule does not cover the PowerShell tool Claude Code uses on Windows.
+- `ask` overrides `allow`, so personal settings cannot skip these prompts, and they still prompt in auto mode; a non-interactive run (`claude -p`) cannot answer them, so the action does not run.
+- **Deny** reads of `.env`, `.env.*`, `.npmrc`, `secrets/`, `*.pem`, `*.key` and `*.pfx` at any depth.
+- Not matched: project-template manifests (`**/files/package.json`), which template maintenance edits on purpose; `npm ci`; npm's other aliases (such as `npm r` or `npm unlink`) and options before a subcommand other than `install` (such as `npm -w <workspace> add`); `scripts/smoke-test.sh`, whose installs run inside the script; the skills' helper scripts.
+- The rules cover Claude Code's file tools and the shell commands it can analyze, not files a script or subprocess changes. Copilot has no file-level permission settings and relies on `AGENTS.md`.
 
 ### Cloud Agent
 
@@ -97,15 +113,18 @@ Copilot cloud agent reads `AGENTS.md` and the skills in `.agents/skills/` on its
 - Each fact lives in one skill. Workflows point to the reference skill (anatomy, smoke-test) at the step that needs it instead of restating it. When repository facts change (new framework root, new pin location, smoke-test flags), update that reference skill (and, for pin locations, `igniteui-cli-template-version-update/scripts/template-pins.mjs`, which encodes them).
 - Boundaries shared by all workflows go in the "Maintenance Workflows" section of `AGENTS.md`, which is always loaded; skills do not link it.
 - `dry-run` mode is read-only by instruction only.
+- `node scripts/sync-agents.mjs` gives each skill a pointer in `.claude/skills/` with the same `name` and `description` and a body that tells Claude Code to read the shared skill. Keep both fields on one line; the script fails otherwise. Never edit a pointer: edit the shared skill, re-run the script and commit the result. CI runs it with `--check`, which fails when a pointer is missing, stale or left behind by a removed skill. Files without the "Generated by" marker, such as personal skills, are never overwritten or deleted. The script is the skills-only part of igniteui-angular's `sync-agents.mjs` and writes the same pointers.
 
 ### Adding a Workflow
 
 Add one only for a recurring, multi-step task. If an existing reference skill plus a plain request covers it, extend that skill instead.
 
 1. Write `.agents/skills/igniteui-cli-<task>/SKILL.md`: a one-line scope, inputs, "Limits" (only limits specific to this workflow, stated as what the workflow changes and what stops it; the shared ones, including the git rules, stay in `AGENTS.md`), numbered steps with each stop condition at the step where it arises, "Follow-up Corrections" when the right fix differs from simply fixing and re-validating, final report and self-validation. Point to a reference skill at the step that uses it; put it under "Read first" only when most steps need it.
-2. Add it to the Skills and Quick Start tables above.
+2. Run `node scripts/sync-agents.mjs` to generate its Claude Code pointer skill.
+3. Add it to the Skills and Quick Start tables above.
 
 ### Adding a Reference Skill
 
 1. Write `.agents/skills/<name>/SKILL.md` (`name` must match the folder: lowercase letters, digits, hyphens).
-2. Add it to the Skills table above.
+2. Run `node scripts/sync-agents.mjs` to generate its Claude Code pointer skill.
+3. Add it to the Skills table above.

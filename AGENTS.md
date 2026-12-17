@@ -80,9 +80,9 @@ Adding or changing an MCP tool (schema, handler, description, tests, every doc t
 
 ## Maintenance Workflows
 
-Template maintenance procedures are skills in `.agents/skills/`. Before adding or changing a workflow, read the guide in `.agents/README.md`.
+Template maintenance procedures are skills in `.agents/skills/`. Before adding or changing a workflow, read the guide in `.agents/README.md`. Claude Code finds them through generated pointer skills in `.claude/skills/`: edit only `.agents/skills/<name>/SKILL.md`, then run `node scripts/sync-agents.mjs`. CI fails when a pointer is out of date.
 
-These rules bind every run of a workflow skill, whether from the main session or a subagent. No tool enforces them.
+These rules bind every run of a workflow skill, whether from the main session or a subagent. Most are instructions only; in Claude Code, `.claude/settings.json` enforces some of them: approval before changing the repository's manifests, lockfiles or release files or running dependency and release commands, and no reads of secret files (`.agents/README.md`, "Permissions").
 
 - **Git** depends on where the workflow runs:
   - **Local session** (editor or terminal, a person at the keyboard): never commit. Leave changes in the working tree and report them with `git status --short` and `git diff --stat`; a human reviews and commits. Git stays read-only (`status`, `diff`, `log`, `show`): do not run `git add`, `git commit`, `git push`, `git stash`, `git checkout -b`, `git branch`, or any other git command that writes, and do not open pull requests. Commit only when the user explicitly asks in that session.

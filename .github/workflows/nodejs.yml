@@ -29,6 +29,11 @@ jobs:
            cache: 'npm'
       - name: Install packages
         run: npm ci
+      - name: Check generated Claude Code skill pointers
+        if: matrix.node-version == '24.x'
+        run: |
+          node --test scripts/sync-agents.spec.mjs
+          node scripts/sync-agents.mjs --check
       # pretest runs lint and build, so lint is not repeated as its own step
       - name: Lint, build and test
         run: npm test
