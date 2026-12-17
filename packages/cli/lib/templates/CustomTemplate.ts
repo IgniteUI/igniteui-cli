@@ -1,5 +1,5 @@
 import {
-	AddTemplateArgs, ControlExtraConfiguration, defaultDelimiters, Template, Util
+	AddTemplateArgs, ControlExtraConfiguration, defaultDelimiters, parseRegistryJson, Template, Util
 } from "@igniteui/cli-core";
 import * as fs from "fs";
 import * as path from "path";
@@ -10,7 +10,7 @@ export const CUSTOM_FRAMEWORK = "custom";
 /** The scripts of the project's package.json; none when it has no package.json or it does not parse */
 export function projectScripts(): { [name: string]: unknown } {
 	try {
-		const scripts = JSON.parse(fs.readFileSync("package.json", "utf8")).scripts;
+		const scripts = parseRegistryJson(fs.readFileSync("package.json", "utf8")).scripts;
 		return scripts && typeof scripts === "object" ? scripts : {};
 	} catch {
 		return {};

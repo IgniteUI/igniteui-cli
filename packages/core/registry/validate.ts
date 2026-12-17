@@ -100,7 +100,7 @@ const GITHUB_CHOOSER_CONFIG = /\/config\.[^/]+$/i;
 
 // read in any folder: by a package manager, a native build, an AI agent or this CLI, or by a formatter or a linter,
 // which look for their configuration from the file they are run on
-const TOOL_FILES = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|ignite-ui-cli\.json|binding\.gyp|bunfig\.toml|pnpm-workspace\.yaml|nodemon\.json|(AGENTS|CLAUDE|GEMINI)(\.[\w-]+)?\.md|(prettier|stylelint|eslint|postcss|lint-staged)\.config\.[cm]?[jt]s|[jt]sconfig(\.[\w-]+)*\.json)$/i;
+const TOOL_FILES = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|ignite-ui-cli\.json|binding\.gyp|bunfig\.toml|pnpm-workspace\.yaml|nodemon\.json|(AGENTS|CLAUDE|GEMINI)(\.[\w-]+)?\.md|(prettier|stylelint|eslint|postcss|lint-staged)\.config\.[cm]?[jt]s|[jt]sconfig(\.[\w-]+)*\.json|lefthook(-local)?\.(ya?ml|json|toml))$/i;
 // looked up from the folder a tool runs in: the configuration of a bundler, a test runner or a linter, and CI pipelines.
 // JSON too: such a file names the code to run (a Babel plugin, a Jest setup file)
 const TOOL_FILES_OUTSIDE_SOURCES = new RegExp("(^|/)(" + [

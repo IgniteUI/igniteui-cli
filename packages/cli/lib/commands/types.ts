@@ -103,7 +103,8 @@ export interface AddCommandType extends CommandType {
 
 export interface BuildCommandType extends CommandType {
 	/** Builds the project. */
-	build(argv?: ArgumentsCamelCase<PositionalArgs>): Promise<void>;
+	/** @returns false when the packages could not be installed and nothing was built */
+	build(argv?: ArgumentsCamelCase<PositionalArgs>): Promise<boolean | void>;
 }
 
 export interface StartCommandType extends CommandType {

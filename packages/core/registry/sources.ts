@@ -1,7 +1,7 @@
 import { Util } from "../util/Util";
 import { registryGet, registryGetJson as getJson } from "./http";
 import {
-	FetchLike, parseRegistryJson, RegistryCredentials, RegistryError, RegistryIndex, RegistryItem, RegistryItemFile, RegistryProjectItem, RegistrySource,
+	FetchLike, maskRegistryUrl, parseRegistryJson, RegistryCredentials, RegistryError, RegistryIndex, RegistryItem, RegistryItemFile, RegistryProjectItem, RegistrySource,
 	UNPRINTABLE
 } from "./types";
 import {
@@ -20,13 +20,9 @@ const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}$/;
 const CONTROL_PATTERN = /[\u0000-\u001f\u007f]/;
 const TEMPLATE_FILE = "template.json";
 const FILES_FOLDER = "files";
+const DOWNLOAD_BATCH = 6;
 
 const URL_USER_INFO = /^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i;
-
-/** A registry address for the terminal, without the user name, the password and the query string a URL can carry */
-export function maskRegistryUrl(url: string): string {
-	return url.replace(URL_USER_INFO, "$1***@").replace(/([?#]).*$/, "$1***");
-}
 
 /** One JSON document per item at a URL with a `{name}` placeholder; `registry` in its place gives the index */
 export class HttpRegistrySource implements RegistrySource {
@@ -190,11 +186,16 @@ export class GitHubRegistrySource implements RegistrySource {
 		const files: RegistryItemFile[] = [];
 		for (const blob of listed) {
 			const relative = blob.path.slice(prefix.length);
-			// checked before the request: the path becomes part of the URL
+			// checked before any request: the path becomes part of the URL
 			if (!isAllowed(relative)) {
 				throw new RegistryError("invalid_payload", `The item has a file path that is not allowed: ${relative.replace(UNPRINTABLE, " ")}`);
 			}
-			files.push({ path: relative, data: await this.blob(blob, commit, limits.fileBytes) });
+		}
+		// a few at a time: one by one, a project of a thousand files takes minutes
+		for (let start = 0; start < listed.length; start += DOWNLOAD_BATCH) {
+			const batch = listed.slice(start, start + DOWNLOAD_BATCH);
+			const data = await Promise.all(batch.map(blob => this.blob(blob, commit, limits.fileBytes)));
+			batch.forEach((blob, index) => files.push({ path: blob.path.slice(prefix.length), data: data[index] }));
 		}
 		checkItemType(meta, type, id);
 		return { meta, files, entry, commit };

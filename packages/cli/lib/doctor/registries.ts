@@ -11,6 +11,18 @@ function entryHeaders(registry: ConfiguredRegistry): { [name: string]: unknown }
 	return headers && typeof headers === "object" ? headers : undefined;
 }
 
+const entryUrl = (registry: ConfiguredRegistry) =>
+	String(typeof registry.entry === "string" ? registry.entry : registry.entry?.url).toLowerCase();
+
+/** Whether the global configuration has headers for the repository a project's entry names; they are only looked at */
+function hasGlobalHeaders(registry: ConfiguredRegistry): boolean {
+	if (registry.scope !== "local") {
+		return false;
+	}
+	const saved = getConfiguredRegistries("global").find(x => x.namespace === registry.namespace);
+	return !!saved && entryUrl(saved) === entryUrl(registry) && !!entryHeaders(saved);
+}
+
 /**
  * Reads the index of a registry. No headers and no token are sent: the doctor runs without the user
  * naming a registry, so it must not hand credentials to every configured host.
@@ -29,7 +41,7 @@ async function checkIndex(registry: ConfiguredRegistry, source: RegistrySource):
 		}
 		// a private GitHub repository answers 404 without a token
 		const privateRepository = error.status === 404 && source.location.startsWith("https://github.com/") &&
-			(!!entryHeaders(registry) || !!process.env.GH_TOKEN || !!process.env.GITHUB_TOKEN);
+			(!!entryHeaders(registry) || hasGlobalHeaders(registry) || !!process.env.GH_TOKEN || !!process.env.GITHUB_TOKEN);
 		if (error.status === 401 || error.status === 403 || privateRepository) {
 			return {
 				id, group: GROUP, status: "ok",

@@ -47,7 +47,9 @@ const command: StartCommandType = {
 		}
 
 		//build
-		await build.build();
+		if (await build.build() === false) {
+			return;
+		}
 
 		const config = ProjectConfig.getConfig();
 		const framework = config.project.framework;

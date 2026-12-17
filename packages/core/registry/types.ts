@@ -8,6 +8,13 @@ export function parseRegistryJson(text: string): any {
 	return JSON.parse(text.replace(/^\uFEFF/, ""));
 }
 
+/** A registry address for the terminal, without the user name, the password and the query string a URL can carry */
+export function maskRegistryUrl(url: string): string {
+	const masked = url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, "$1***@");
+	const query = masked.search(/[?#]/);
+	return query === -1 ? masked : `${masked.slice(0, query + 1)}***`;
+}
+
 /** Failure of a registry operation; `code` is stable, `message` is for people */
 export class RegistryError extends Error {
 	/** HTTP status of the answer the error comes from */

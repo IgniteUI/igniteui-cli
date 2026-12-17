@@ -178,6 +178,26 @@ describe("Unit - Config command", () => {
 			expect(JSON.stringify(post.calls.allArgs())).not.toContain("s3cret");
 			process.exitCode = undefined;
 		});
+
+		it("Should refuse to add to registries or to print them", async () => {
+			const post = GoogleAnalytics.post as jasmine.Spy;
+			post.calls.reset();
+			spyOn(ProjectConfig, "getConfig");
+			spyOn(ProjectConfig, "setConfig");
+			spyOn(Util, "log");
+			const write = spyOn(process.stderr, "write").and.returnValue(true);
+
+			await configCmd.addHandler({ property: "registries", value: "https://x.example/{name}.json?sig=s3cret", global: true, _: ["config"], $0: "config" });
+			expect(write.calls.mostRecent().args[0]).toContain("ig registry add <namespace> <url>");
+			await configCmd.getHandler({ property: "registries", global: true, _: ["config"], $0: "config" });
+			expect(write.calls.mostRecent().args[0]).toContain("ig registry list");
+
+			expect(ProjectConfig.setConfig).not.toHaveBeenCalled();
+			expect(ProjectConfig.getConfig).not.toHaveBeenCalled();
+			expect(Util.log).not.toHaveBeenCalled();
+			expect(JSON.stringify(post.calls.allArgs())).not.toContain("s3cret");
+			process.exitCode = undefined;
+		});
 	});
 
 	describe("Add", () => {

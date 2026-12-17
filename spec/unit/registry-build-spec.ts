@@ -190,6 +190,21 @@ describe("Unit - Registry build and validate", () => {
 			]);
 		});
 
+		it("removes the item file of a template that is gone, and no other file", () => {
+			const out = path.join(root, "public");
+			template("orders", meta());
+			template("old", meta({ id: "old" }));
+			subcommand("build")(args({ source: authoring, out }));
+			fs.writeFileSync(path.join(out, "notes.json"), JSON.stringify({ id: "notes" }));
+			fs.rmSync(path.join(authoring, "old"), { recursive: true });
+
+			subcommand("build")(args({ source: authoring, out }));
+
+			expect(errors).toEqual([]);
+			expect(fs.readdirSync(out).sort()).toEqual(["notes.json", "orders-grid.json", "registry.json"]);
+			expect(logs.join("\n")).toContain("old.json (its template is gone)");
+		});
+
 		it("takes templates of the custom framework with any project type and says how they are added", async () => {
 			template("vue-card", meta({ id: "vue-card", framework: "custom", projectType: "vue-ts" }), { "src/components/__path__/a.vue": "A" });
 			template("orders", meta());

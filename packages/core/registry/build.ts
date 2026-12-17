@@ -5,7 +5,7 @@ import { REGISTRY_ADD_FRAMEWORKS } from "./add";
 import { REGISTRY_TEMPLATE_FIELDS, REGISTRY_TEMPLATE_FILE } from "./cache";
 import { parseRegistryJson, RegistryError, RegistryIndexItem, RegistryItem, RegistryItemFile, RegistryProjectItem, RegistrySource } from "./types";
 import {
-	isProjectFilePath, isRegistryFilePath, isSafeRelativePath, isUtf8Text, parseRegistryId, PROJECT_FILE_PATH_HINT,
+	isProjectFilePath, isRegistryFilePath, isRegistryItemId, isSafeRelativePath, isUtf8Text, parseRegistryId, PROJECT_FILE_PATH_HINT,
 	REGISTRY_FILE_PATH_HINT, REGISTRY_INDEX_NAME, REGISTRY_LIMITS, registryItemProblem, validateItem, validateProject
 } from "./validate";
 
@@ -192,10 +192,37 @@ export function registryItemDocument(item: RegistryItem | RegistryProjectItem): 
 }
 
 /**
+ * The item files of an earlier build whose template is gone. An HTTPS registry serves an item by its file,
+ * whatever the index lists, so a file left behind would keep a removed template addable.
+ * Only a file that is an item document under its own id is taken; other JSON in the folder is left alone.
+ */
+function staleItemFiles(out: string, written: Set<string>): string[] {
+	const stale: string[] = [];
+	for (const name of fs.readdirSync(out)) {
+		const file = path.join(out, name);
+		const id = name.slice(0, -".json".length);
+		if (!name.endsWith(".json") || written.has(file) || !isRegistryItemId(id) || !fs.lstatSync(file).isFile()) {
+			continue;
+		}
+		try {
+			const document = parseRegistryJson(fs.readFileSync(file, "utf8"));
+			if (document?.id === id && Array.isArray(document.files)) {
+				stale.push(file);
+			}
+		} catch {
+			// not an item document
+		}
+	}
+	return stale;
+}
+
+/**
  * Writes a registry from a folder of template folders. Nothing is written when a template has a problem.
  * @returns the files written, or the problems
  */
-export function buildRegistry(source: string, options: RegistryBuildOptions): { written: string[], problems: RegistryProblem[] } {
+export function buildRegistry(
+	source: string, options: RegistryBuildOptions
+): { written: string[], problems: RegistryProblem[], removed?: string[] } {
 	const { items, problems } = readRegistrySource(source);
 	if (options.indexOnly) {
 		for (const entry of items.filter(x => !isSafeRelativePath(x.folder))) {
@@ -223,10 +250,14 @@ export function buildRegistry(source: string, options: RegistryBuildOptions): { 
 		}
 		fs.mkdirSync(out, { recursive: true });
 	}
+	const removed = options.indexOnly ? [] : staleItemFiles(options.out as string, new Set(output.keys()));
 	for (const [file, content] of output) {
 		fs.writeFileSync(file, content);
 	}
-	return { written: [...output.keys()], problems: [] };
+	for (const file of removed) {
+		fs.rmSync(file);
+	}
+	return { written: [...output.keys()], problems: [], removed };
 }
 
 /** Fetches the index of a registry and every item it lists, with the checks `ig add` applies */

@@ -82,6 +82,20 @@ describe("Unit - commands in a project of the custom framework", () => {
 		expect(Util.error).not.toHaveBeenCalled();
 	});
 
+	it("reads a package.json that starts with a byte order mark", async () => {
+		fs.writeFileSync("package.json", "\uFEFF" + JSON.stringify({ name: "p", scripts: { build: "vite build" } }));
+		await buildCmd.handler({ _: ["build"], $0: "build" });
+		expect(Util.execSync).toHaveBeenCalledWith("npm run build", { stdio: "inherit" });
+	});
+
+	it("build stops when the packages could not be installed", async () => {
+		scripts({ build: "vite build" });
+		(PackageManager.installPackages as jasmine.Spy).and.resolveTo(false);
+		await buildCmd.handler({ _: ["build"], $0: "build" });
+		expect(Util.execSync).not.toHaveBeenCalled();
+		expect(process.exitCode).toBe(1);
+	});
+
 	it("build fails when the project has no build script", async () => {
 		scripts({ dev: "vite" });
 		await buildCmd.handler({ _: ["build"], $0: "build" });

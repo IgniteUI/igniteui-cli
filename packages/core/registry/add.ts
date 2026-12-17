@@ -56,6 +56,8 @@ export interface RegistryAddPlan {
 	itemId: string;
 	/** Name of the new view, without its folder */
 	name: string;
+	/** The folder given with the name, `/`-separated, when there is one */
+	folder?: string;
 	version: string;
 	location: string;
 	template: Template;
@@ -205,7 +207,7 @@ export async function planRegistryAdd(request: RegistryAddRequest): Promise<Regi
 	const modifies = [...REWRITTEN_FILES, ...(request.modulePath !== undefined ? [`src/app/${request.modulePath}`] : [])]
 		.filter(file => project.fileExists(file));
 	return {
-		itemId, name, version: item.version, location: registry.location, template, files, skipped, modifies, warnings,
+		itemId, name, ...(folderEnd > 0 ? { folder: namePath.slice(0, folderEnd) } : {}), version: item.version, location: registry.location, template, files, skipped, modifies, warnings,
 		...(item.notes ? { notes: item.notes } : {})
 	};
 }
@@ -219,14 +221,18 @@ function replacePlaceholders(data: string, configuration: { [key: string]: strin
 }
 
 /** What the user is shown before they confirm */
-export function describeRegistryAdd(plan: RegistryAddPlan, skipRoute = false): string[] {
+/** @param installs whether the packages are installed by the command, or only added to package.json */
+export function describeRegistryAdd(plan: RegistryAddPlan, skipRoute = false, installs = true): string[] {
 	const lines = [`${plan.template.name} (${plan.itemId}, version ${plan.version}) from ${plan.location}`];
 	if (plan.template.description) {
 		lines.push(plan.template.description);
 	}
 	lines.push(...plan.files.map(file => `CREATE ${file.target}${file.hidden ? " (hidden)" : ""}`));
 	lines.push(...plan.skipped.map(target => `SKIP ${target} (already exists)`));
-	lines.push(...plan.template.packages.map(packageName => `INSTALL ${packageName}`));
+	lines.push(...plan.template.packages.map(packageName => installs ? `INSTALL ${packageName}` : `ADD ${packageName} to package.json`));
+	if (!installs && plan.template.packages.length) {
+		lines.push("The packages of this project are not installed yet, so these are not either: run npm install afterwards.");
+	}
 	if (!skipRoute && plan.template.framework !== REGISTRY_CUSTOM_FRAMEWORK) {
 		lines.push("A route to the new view is added to the app.");
 	}
@@ -282,6 +288,10 @@ export function checkRegistryTargets(plan: RegistryAddPlan, root: string): void 
 	}
 	for (const file of plan.files) {
 		const target = path.join(root, file.target);
+		// a link in the place of the file, also one that leads nowhere, which a check that it exists does not see
+		if (fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) {
+			throw new RegistryError("invalid_payload", `${file.target} is a link in the project. Nothing was written.`);
+		}
 		let folder = path.dirname(target);
 		while (!fs.existsSync(folder)) {
 			folder = path.dirname(folder);
@@ -301,6 +311,9 @@ export function checkRegistryTargets(plan: RegistryAddPlan, root: string): void 
 
 /** Notes the added item in a local config, replacing an earlier record of the same view */
 export function recordRegistryItem(config: Config, plan: RegistryAddPlan): void {
-	const earlier = (config.project.registryItems ?? []).filter(x => !(x.id === plan.itemId && x.name === plan.name));
-	config.project.registryItems = [...earlier, { id: plan.itemId, version: plan.version, name: plan.name }];
+	// the same view in another folder is another view
+	const earlier = (config.project.registryItems ?? [])
+		.filter(x => !(x.id === plan.itemId && x.name === plan.name && (x.folder ?? "") === (plan.folder ?? "")));
+	config.project.registryItems = [...earlier,
+		{ id: plan.itemId, version: plan.version, name: plan.name, ...(plan.folder ? { folder: plan.folder } : {}) }];
 }

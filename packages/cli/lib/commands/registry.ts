@@ -112,9 +112,9 @@ function removeHandler(argv: ArgumentsCamelCase<PositionalArgs>): void {
 	Util.log(`Registry ${namespace} removed.`);
 }
 
-function listHandler(): void {
+function listHandler(argv: ArgumentsCamelCase<PositionalArgs>): void {
 	screenview();
-	const registries = getConfiguredRegistries();
+	const registries = getConfiguredRegistries(argv.global ? "global" : undefined);
 	if (!registries.length) {
 		return Util.log("No template registries are configured. Add one with: ig registry add <namespace> <url>");
 	}
@@ -141,13 +141,16 @@ function buildHandler(argv: ArgumentsCamelCase<PositionalArgs>): void {
 		return fail("Choose one output: --out <folder> for a registry served over HTTPS, or --index-only for a GitHub repository.");
 	}
 	const source = path.resolve(argv.source ?? ".");
-	const { written, problems } = buildRegistry(source, argv.indexOnly ? { indexOnly: true } : { out: path.resolve(argv.out!) });
+	const { written, problems, removed } = buildRegistry(source, argv.indexOnly ? { indexOnly: true } : { out: path.resolve(argv.out!) });
 	if (problems.length) {
 		reportProblems(problems);
 		return fail("Nothing was written.");
 	}
 	for (const file of written) {
 		Util.log(`  CREATE ${path.relative(process.cwd(), file) || file}`);
+	}
+	for (const file of removed ?? []) {
+		Util.log(`  REMOVE ${path.relative(process.cwd(), file) || file} (its template is gone)`);
 	}
 	Util.log(argv.indexOnly
 		? "Commit registry.json with the template folders. Then add the repository: ig registry add <namespace> github:<owner>/<repository>"
@@ -157,16 +160,17 @@ function buildHandler(argv: ArgumentsCamelCase<PositionalArgs>): void {
 async function validateHandler(argv: ArgumentsCamelCase<PositionalArgs>): Promise<void> {
 	screenview();
 	let target = argv.source ?? ".";
+	const scope = argv.global ? "global" : undefined;
 	// a namespace written without @, when it is not a folder
 	if (!target.startsWith("@") && !Util.directoryExists(path.resolve(target))
-		&& getConfiguredRegistries().some(x => x.namespace === `@${target}`)) {
+		&& getConfiguredRegistries(scope).some(x => x.namespace === `@${target}`)) {
 		target = `@${target}`;
 	}
 	let count: number;
 	let problems: RegistryProblem[];
 	if (target.startsWith("@")) {
 		try {
-			({ items: count, problems } = await validateRegistry(resolveRegistry(target)));
+			({ items: count, problems } = await validateRegistry(resolveRegistry(target, undefined, scope)));
 		} catch (error) {
 			if (error instanceof RegistryError) {
 				return fail(error.message);

@@ -1,5 +1,5 @@
 import * as http from "http";
-import { FetchLike, parseRegistryJson, RegistryCredentials, RegistryError, RegistryErrorCode } from "./types";
+import { FetchLike, maskRegistryUrl, parseRegistryJson, RegistryCredentials, RegistryError, RegistryErrorCode } from "./types";
 import { REGISTRY_LIMITS } from "./validate";
 
 const MAX_REDIRECTS = 5;
@@ -78,7 +78,7 @@ function httpsUrl(value: string): URL {
 	try {
 		url = new URL(value);
 	} catch {
-		throw new RegistryError("network", `Not a valid URL: ${value}`);
+		throw new RegistryError("network", `Not a valid URL: ${maskRegistryUrl(value)}`);
 	}
 	if (url.protocol !== "https:") {
 		throw new RegistryError("network", `Registries are read over HTTPS only, refusing ${url.protocol}//${url.host}`);
@@ -86,9 +86,19 @@ function httpsUrl(value: string): URL {
 	return url;
 }
 
+/** Ends a response that is not read, so its connection does not stay open */
+async function discard(response: Response): Promise<void> {
+	try {
+		await response.body?.cancel();
+	} catch {
+		// already read or closed
+	}
+}
+
 async function readBody(response: Response, maxBytes: number, url: URL): Promise<Buffer> {
 	const tooLarge = () => new RegistryError("too_large", `The answer of ${url.host} is larger than ${maxBytes} bytes.`);
 	if (Number(response.headers.get("content-length")) > maxBytes) {
+		await discard(response);
 		throw tooLarge();
 	}
 	if (!response.body) {
@@ -171,6 +181,9 @@ async function get(target: string, options: RegistryRequestOptions): Promise<Buf
 			throw new RegistryError("network", `Could not reach ${url.host}: ${reason(error)}.${proxyHint()}`);
 		} finally {
 			clearTimeout(answerTimer);
+		}
+		if (response.status >= 300 && response.status < 400 || !response.ok) {
+			await discard(response);
 		}
 		if (response.status >= 300 && response.status < 400) {
 			const location = response.headers.get("location");

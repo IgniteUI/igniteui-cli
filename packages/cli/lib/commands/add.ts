@@ -39,14 +39,17 @@ async function addFromRegistry(
 		throw error;
 	}
 	const template = plan.template;
-	describeRegistryAdd(plan, argv.skipRoute).forEach(line => Util.log(line));
+	// before the packages of the project are installed, a package is only written into package.json
+	const installs = !!config.packagesInstalled;
+	describeRegistryAdd(plan, argv.skipRoute, installs).forEach(line => Util.log(line));
 
 	if (!argv.yes) {
 		if (!Util.canPrompt()) {
 			return failRegistryAdd("Nothing was written. Review the list above and run again with --yes to add the template.");
 		}
 		const confirmed = await InquirerWrapper.confirm({
-			message: "Add these files" + (template.packages.length ? " and install these packages?" : "?"),
+			message: "Add these files" + (!template.packages.length ? "?"
+				: installs ? " and install these packages?" : " and add these packages to package.json?"),
 			default: false
 		});
 		if (!confirmed) {

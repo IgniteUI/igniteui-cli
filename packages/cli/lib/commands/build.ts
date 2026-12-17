@@ -15,7 +15,9 @@ const command: BuildCommandType = {
 			t: "screenview",
 			cd: "Build"
 		});
-		await command.build();
+		if (await command.build() === false) {
+			return;
+		}
 		const { framework } = ProjectConfig.hasLocalConfig() ? ProjectConfig.getConfig().project : { framework: "" };
 		if (framework === CUSTOM_FRAMEWORK) {
 			if (typeof projectScripts().build !== "string") {
@@ -46,7 +48,11 @@ const command: BuildCommandType = {
 			cd14: config.project.theme
 		});
 
-		await PackageManager.installPackages();
+		if (await PackageManager.installPackages() === false) {
+			process.exitCode = 1;
+			Util.error("The packages could not be installed, so the project was not built. Run npm install to see why.", "red");
+			return false;
+		}
 		const theme = config.project.theme ?? "";
 		if (theme.includes(".less") || theme.includes(".sass")) {
 			const source = path.join(config.project.igniteuiSource, "css", "themes", config.project.theme.split(".")[0]);

@@ -55,8 +55,11 @@ export interface Config {
 		/** Temp */
 		igniteuiSource: string;
 
-		/** Templates added from a registry, as `@namespace/id`, with the version that was added and the name it was added under */
-		registryItems?: Array<{ id: string; version: string; name: string }>;
+		/**
+		 * Templates added from a registry, as `@namespace/id`, with the version that was added, the name it was
+		 * added under and the folder given with that name
+		 */
+		registryItems?: Array<{ id: string; version: string; name: string; folder?: string }>;
 
 		/** The project template of a registry the project was created from, as `@namespace/id`, with its version */
 		registryProject?: { id: string; version: string };

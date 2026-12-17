@@ -114,7 +114,52 @@ describe("Unit - Registry commands", () => {
 			const output = logs.join("\n");
 			expect(output).toContain("Orders grid (@acme/orders-grid, version 1.2.0) from " + REGISTRY_URL);
 			expect(output).toContain("CREATE src/app/open-orders/open-orders.tsx");
-			expect(output).toContain("INSTALL acme-orders-ui@~2.0.0");
+			expect(output).toContain("ADD acme-orders-ui@~2.0.0 to package.json");
+			expect(output).toContain("run npm install afterwards");
+			expect(output).not.toContain("INSTALL");
+		});
+
+		it("says a package is installed only when the packages of the project are", async () => {
+			writeConfig({ packagesInstalled: true });
+			spyOn(PackageManager, "queuePackage").and.resolveTo();
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "Open Orders", skipRoute: true, yes: true }));
+
+			expect(logs.join("\n")).toContain("INSTALL acme-orders-ui@~2.0.0");
+			expect(logs.join("\n")).not.toContain("npm install afterwards");
+		});
+
+		it("records the same view in two folders as two views", async () => {
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "reports/orders", skipRoute: true, yes: true }));
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "admin/orders", skipRoute: true, yes: true }));
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", skipRoute: true, yes: true }));
+
+			expect(errors).toEqual([]);
+			expect(readConfig().project.registryItems).toEqual([
+				{ id: "@acme/orders-grid", version: "1.2.0", name: "orders", folder: "reports" },
+				{ id: "@acme/orders-grid", version: "1.2.0", name: "orders", folder: "admin" },
+				{ id: "@acme/orders-grid", version: "1.2.0", name: "orders" }
+			]);
+		});
+
+		it("refuses a link in the place of a file, also one that leads nowhere", async () => {
+			fs.mkdirSync(path.join(project, "src/app/orders"), { recursive: true });
+			fs.symlinkSync(path.join(root, "nowhere"), path.join(project, "src/app/orders/orders.tsx"), "junction");
+			await addCmd.handler(args({ template: "@acme/orders-grid", name: "orders", skipRoute: true, yes: true }));
+
+			expect(process.exitCode).toBe(1);
+			expect(errors.pop()).toContain("src/app/orders/orders.tsx is a link in the project");
+			expect(fs.existsSync(path.join(root, "nowhere"))).toBeFalse();
+			expect(fs.existsSync(path.join(project, "src/app/orders/style.module.css"))).toBeFalse();
+		});
+
+		it("does not print the query of an address that is not a URL", async () => {
+			fs.writeFileSync(path.join(root, "home", "ignite-ui-cli.json"),
+				JSON.stringify({ registries: { "@bad": "https://bad host/r/{name}.json?sig=s3cret" } }));
+			await addCmd.handler(args({ template: "@bad/orders-grid", name: "orders", yes: true }));
+
+			const message = errors.pop();
+			expect(message).toContain("Not a valid URL: https://bad host/r/orders-grid.json?***");
+			expect(message).not.toContain("s3cret");
 		});
 
 		it("keeps the item in a cache folder outside the project", async () => {
@@ -413,7 +458,7 @@ describe("Unit - Registry commands", () => {
 			expect(fs.readFileSync(path.join(project, "src/components/reports/order-card/index.ts"), "utf8"))
 				.toBe("export { default as OrderCard } from './OrderCard.vue';\n");
 			expect(fs.readFileSync(path.join(project, "src/app/app-routes.tsx"), "utf8")).toBe("export const routes = [];\n");
-			expect(readConfig().project.registryItems).toEqual([{ id: "@acme/vue-card", version: "1.2.0", name: "Order Card" }]);
+			expect(readConfig().project.registryItems).toEqual([{ id: "@acme/vue-card", version: "1.2.0", name: "Order Card", folder: "reports" }]);
 
 			const output = logs.join("\n");
 			expect(output).toContain("CREATE src/components/reports/order-card/OrderCard.vue");
@@ -754,6 +799,17 @@ describe("Unit - Registry commands", () => {
 			expect(JSON.parse(fs.readFileSync(path.join(root, "home", "ignite-ui-cli.json"), "utf8")).registries)
 				.toEqual({ "@shared": REGISTRY_URL });
 			expect(readConfig().registries).toEqual({ "@acme": REGISTRY_URL });
+		});
+
+		it("lists and validates the global registry alone with --global", async () => {
+			fs.writeFileSync(path.join(root, "home", "ignite-ui-cli.json"),
+				JSON.stringify({ registries: { "@acme": "https://global.example/r/{name}.json" } }));
+			subcommand("list")(args({ global: true }));
+			expect(logs.join("\n")).toContain("https://global.example/r/{name}.json  (global)");
+			expect(logs.join("\n")).not.toContain("templates.example");
+
+			await subcommand("validate")(args({ source: "@acme", global: true }));
+			expect((globalThis.fetch as jasmine.Spy).calls.mostRecent().args[0]).toBe("https://global.example/r/registry.json");
 		});
 
 		it("reads the file of the home folder as the global configuration only", () => {

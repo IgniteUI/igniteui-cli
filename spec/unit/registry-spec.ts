@@ -112,7 +112,7 @@ describe("Unit - Template registries", () => {
 				"AGENTS.override.md", "src/app/__path__/CLAUDE.local.md", "src/views/orders/prettier.config.js",
 				"src/app/__path__/stylelint.config.mjs", "src/app/eslint.config.js", "src/postcss.config.cjs", "src/lint-staged.config.js",
 				"tsconfig.json", "src/app/__path__/tsconfig.json", "src/tsconfig.app.json", "src/app/jsconfig.json",
-				"buildspec.yml", "cloudbuild.yaml", "appveyor.yml"
+				"buildspec.yml", "cloudbuild.yaml", "appveyor.yml", "lefthook.yml", "lefthook.yaml", "tools/lefthook-local.yml", "src/lefthook.toml"
 			];
 			for (const value of refused) {
 				expect(isRegistryFilePath(value)).withContext(value).toBeFalse();

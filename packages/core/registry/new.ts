@@ -28,7 +28,7 @@ const SENSITIVE_FILES: [RegExp, string][] = [
 	[/^(\.gitlab-ci\.yml|azure-pipelines\.ya?ml|bitbucket-pipelines\.yml|\.travis\.yml|\.drone\.yml|\.woodpecker(\.ya?ml|\/.*)|Jenkinsfile|\.circleci\/.*|buildspec\.ya?ml|cloudbuild\.ya?ml|\.?appveyor\.ya?ml)$/i,
 		"CI pipeline"],
 	[/(^|\/)(\.husky|\.githooks)\//i, "git hook"],
-	[/(^|\/)(\.pre-commit-config\.yaml|lefthook\.ya?ml)$/i, "git hook"],
+	[/(^|\/)(\.pre-commit-config\.yaml|lefthook(-local)?\.(ya?ml|json|toml))$/i, "git hook"],
 	[/(^|\/)\.vscode\/(tasks|settings|launch)\.json$/i, "editor configuration"],
 	[/(^|\/)(\.devcontainer\/.*|\.devcontainer\.json)$/i, "dev container"],
 	[/(^|\/)\.envrc$/i, "shell environment"],
@@ -88,13 +88,14 @@ function shown(value: unknown, length = 200): string {
 
 /**
  * A script as npm will run it, whole: a cut or a line break turned into a space is a place to hide a command.
- * Control characters are written out, and runs of spaces, which only push text off the screen, are shortened.
+ * Control characters are written out. A long run of spaces, which pushes text off the screen, is written as its
+ * length; a short one is left as it is, since it can be part of a quoted argument.
  */
 function shownScript(value: unknown): string {
 	const names: { [character: string]: string } = { "\n": "\\n", "\r": "\\r", "\t": "\\t" };
 	return String(value)
 		.replace(UNPRINTABLE, character => names[character] ?? "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0"))
-		.replace(/ {2,}/g, " ").trim();
+		.replace(/ {8,}/g, spaces => `[${spaces.length} spaces]`).trim();
 }
 
 // a version or range has none of these; a URL, a git repository, a path, an alias or an archive, which npm reads as a file, does
