@@ -236,6 +236,26 @@ describe("cli-config schematic", () => {
 		});
 	}
 
+	for (const [file, content, expected] of [
+		["styles.scss", `@use "a";\n/*\n@use "b";\n*/\nbody {}\n`, `@use "a";THEME\n/*\n@use "b";\n*/\nbody {}\n`],
+		["styles.scss", `@use "a" with (\n  $sep: ";",\n  $b: 1\n);\nbody {}\n`, `@use "a" with (\n  $sep: ";",\n  $b: 1\n);THEME\nbody {}\n`],
+		["styles.scss", `@use "a"; // note\nbody {}\n`, `@use "a"; // noteTHEME\nbody {}\n`],
+		["styles.scss", `@use "a"; /* note\n  continued */\nbody {}\n`, `@use "a"; /* note\n  continued */THEME\nbody {}\n`],
+		["styles.sass", `@use "a" with (\n  $b: 1\n)\nbody\n`, `@use "a" with (\n  $b: 1\n)THEME\nbody\n`],
+		["styles.sass", `@use "a" with (\n  $map: (x: 1)\n)\nbody\n`, `@use "a" with (\n  $map: (x: 1)\n)THEME\nbody\n`]
+	]) {
+		it(`should add the default theme outside comments and @use configurations of ${file}: ${JSON.stringify(content)}`, async () => {
+			tree.create(`/src/${file}`, content);
+
+			await runner.runSchematic("cli-config", {}, tree);
+
+			const content2 = tree.readContent(`/src/${file}`);
+			const [before, after] = expected.split("THEME");
+			expect(content2.startsWith(`${before}\n@use "${NPM_ANGULAR}/theming" as *;`)).toBeTrue();
+			expect(content2.endsWith(`@include theme($default-palette);\n${after}`)).toBeTrue();
+		});
+	}
+
 	it("should add the default css theme to the workspace", async () => {
 		const targetFile = "/angular.json";
 		expect(tree.exists(targetFile)).toBeTruthy();
