@@ -69,10 +69,29 @@ function importDefaultThemeSass(tree: Tree, filePath: string) {
 	let content = tree.read(filePath)!.toString();
 
 	if (!content.includes(sassImports)) {
-		content = sassImports + content;
+		// Sass requires `@use` and `@forward` before any other rule
+		const index = Math.max(endOfLoadRules(content, filePath.endsWith(".sass")), 0);
+		content = content.slice(0, index) + sassImports + content.slice(index);
 	}
 
 	tree.overwrite(filePath, content);
+}
+
+// Comments and strings are blanked out with spaces, so text in them isn't taken for a rule, and the positions stay the same.
+function blankOut(content: string): string {
+	return content.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
+		text => text.replace(/[^\n]/g, " "));
+}
+
+function endOfLoadRules(content: string, indented: boolean): number {
+	const rule = indented ? /^@(?:use|forward)\b(?:\((?:[^()]|\([^()]*\))*\)|[^\n(])*/gm : /^@(?:use|forward)\b[^;]*;/gm;
+	const last = [...blankOut(content).matchAll(rule)].pop();
+	if (!last) {
+		return -1;
+	}
+	const end = last.index! + last[0].length;
+	const rest = /^(?:[ \t]*\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/)*[ \t]*(?:\/\/[^\r\n]*)?(?=\r?\n|$)/.exec(content.slice(end));
+	return rest ? end + rest[0].length : end;
 }
 
 async function importIgDefaultTheme(tree: Tree): Promise<void> {
