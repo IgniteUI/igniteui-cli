@@ -242,7 +242,11 @@ describe("cli-config schematic", () => {
 		["styles.scss", `@use "a"; // note\nbody {}\n`, `@use "a"; // noteTHEME\nbody {}\n`],
 		["styles.scss", `@use "a"; /* note\n  continued */\nbody {}\n`, `@use "a"; /* note\n  continued */THEME\nbody {}\n`],
 		["styles.sass", `@use "a" with (\n  $b: 1\n)\nbody\n`, `@use "a" with (\n  $b: 1\n)THEME\nbody\n`],
-		["styles.sass", `@use "a" with (\n  $map: (x: 1)\n)\nbody\n`, `@use "a" with (\n  $map: (x: 1)\n)THEME\nbody\n`]
+		["styles.sass", `@use "a" with (\n  $map: (x: 1)\n)\nbody\n`, `@use "a" with (\n  $map: (x: 1)\n)THEME\nbody\n`],
+		["styles.scss", `@use "a"; @use "b";\nbody {}\n`, `@use "a"; @use "b";THEME\nbody {}\n`],
+		["styles.scss", `@use "a";\n  @use "b";\nbody {}\n`, `@use "a";\n  @use "b";THEME\nbody {}\n`],
+		["styles.sass", `@use "a" with (\n  $map: (light: (primary: red))\n)\nbody\n`, `@use "a" with (\n  $map: (light: (primary: red))\n)THEME\nbody\n`],
+		["styles.sass", `@use "a" with ($map: (x: (y: (z: 1))))\nbody\n`, `@use "a" with ($map: (x: (y: (z: 1))))THEME\nbody\n`]
 	]) {
 		it(`should add the default theme outside comments and @use configurations of ${file}: ${JSON.stringify(content)}`, async () => {
 			tree.create(`/src/${file}`, content);
