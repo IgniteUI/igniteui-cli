@@ -79,8 +79,8 @@ function importDefaultThemeSass(tree: Tree, filePath: string) {
 
 // Comments and strings are blanked out with spaces, so text in them isn't taken for a rule, and the positions stay the same.
 function blankOut(content: string): string {
-	return content.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
-		text => text.replace(/[^\n]/g, " "));
+	return content.replace(/url\(\s*[^)"'\s]*\s*\)|\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
+		text => text.startsWith("url(") ? text : text.replace(/[^\n]/g, " "));
 }
 
 function endOfLoadRules(content: string, indented: boolean): number {
