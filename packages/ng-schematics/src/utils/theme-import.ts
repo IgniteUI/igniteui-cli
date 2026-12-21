@@ -69,10 +69,43 @@ function importDefaultThemeSass(tree: Tree, filePath: string) {
 	let content = tree.read(filePath)!.toString();
 
 	if (!content.includes(sassImports)) {
-		content = sassImports + content;
+		// Sass requires `@use` and `@forward` before any other rule
+		const index = Math.max(endOfLoadRules(content, filePath.endsWith(".sass")), 0);
+		content = content.slice(0, index) + sassImports + content.slice(index);
 	}
 
 	tree.overwrite(filePath, content);
+}
+
+// Comments and strings are blanked out with spaces, so text in them isn't taken for a rule, and the positions stay the same.
+function blankOut(content: string): string {
+	return content.replace(/url\(\s*[^)"'\s]*\s*\)|\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
+		text => text.startsWith("url(") ? text : text.replace(/[^\n]/g, " "));
+}
+
+function endOfLoadRules(content: string, indented: boolean): number {
+	const blank = blankOut(content);
+	const last = [...blank.matchAll(/@(?:use|forward)\b/g)].pop();
+	if (!last) {
+		return -1;
+	}
+
+	let end = last.index!;
+	for (let depth = 0; end < blank.length; end++) {
+		const char = blank[end];
+		if (char === "(") {
+			depth++;
+		} else if (char === ")") {
+			depth--;
+		} else if (depth === 0 && char === (indented ? "\n" : ";")) {
+			break;
+		}
+	}
+	if (!indented) {
+		end = Math.min(end + 1, blank.length);
+	}
+	const rest = /^(?:[ \t]*\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/)*[ \t]*(?:\/\/[^\r\n]*)?(?=\r?\n|$)/.exec(content.slice(end));
+	return rest ? end + rest[0].length : end;
 }
 
 async function importIgDefaultTheme(tree: Tree): Promise<void> {

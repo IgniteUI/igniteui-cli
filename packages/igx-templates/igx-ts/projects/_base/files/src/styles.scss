@@ -1,8 +1,9 @@
 /* You can add global styles to this file, and also import other style files */
-// Standard CSS normalize, comment out if not required or using a different module
-@use "minireset.css/minireset";
-
 <%=CustomTheme%>
+// CSS reset, comment out if not required or using a different module
+// Third-party styles go in the ig.reset layer, as unlayered ones override the component styles
+@import "minireset.css/minireset.css" layer(ig.reset);
+
 html, body {
   height: 100%;
 }
